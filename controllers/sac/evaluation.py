@@ -1,15 +1,56 @@
-"""Sequential and parallel validation for SAC policies."""
+"""Score SAC training snapshots and save the best policy."""
+import json
+
 from concurrent.futures import ProcessPoolExecutor, wait
 from multiprocessing import get_context
 
 import torch
 from tqdm import tqdm
 
-from opendss_environment import EnvironmentConfig, MicrogridEnv, Reward
+from .actions import ActivePowerActions
+from opendss_environment import Reward
 
 from . import Config
 from .networks import Actor, observation_batch
-from .observation import LocalObservation
+from .collection import Collector
+
+
+class Evaluator:
+    def __init__(self, trainer, output):
+        self.trainer = trainer
+        self.output = output
+        self.checkpoint = output / "actor.pt"
+        self.best = None
+        device = trainer.device
+        self.stream = torch.cuda.current_stream(device) if device.type == "cuda" else None
+
+    def validate(self, actor, critic, episode, training_steps):
+        trainer = self.trainer
+        with torch.cuda.stream(self.stream):
+            if trainer.eval_workers:
+                current, _ = next(trainer.parallel_eval.evaluate_episode(actor, episode, training_steps, final=True))
+            else:
+                current = trainer.evaluate(actor=actor) | {"episode": episode, "training_steps": training_steps}
+            if self.best is None or current["score"] > self.best["score"]:
+                temporary = self.checkpoint.with_suffix(".tmp")
+                torch.save({"actor": actor.state_dict(), "critic": critic,
+                            "settings": vars(trainer.config), "scaling": vars(trainer.scaling), "evaluation": current}, temporary)
+                temporary.replace(self.checkpoint)
+                self.best = current
+        with (self.output / "validation.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(current, allow_nan=False) + "\n")
+
+    @staticmethod
+    def energy_metrics(env, bess_id, cost):
+        battery = next(device for device in env.bess_list if device.id == bess_id)
+        deficit = (battery.soc_init_frac - battery.soc) * battery.e_cap_kwh
+        # Settle missing energy as an import and surplus as an export at the closing tariffs.
+        settlement = (max(deficit, 0.0) / battery.eta_charge * env.grid.prices[env.idx - 1]
+                      + min(deficit, 0.0) * battery.eta_discharge * env.grid.sell_prices[env.idx - 1])
+        return {"raw_cost": cost, "terminal_energy_cost": float(settlement), "adjusted_cost": float(cost + settlement),
+                "soc_initial": battery.soc_init_frac, "soc_final": battery.soc,
+                "charge_kwh": sum(battery.array_charge_kw) * env.dt, "discharge_kwh": sum(battery.array_discharge_kw) * env.dt,
+                "voltage_violation_hours": sum(d["voltage_violations"] > 0 for d in env.results.diagnostics) * env.dt}
 
 
 class SACEvaluator:
@@ -33,19 +74,11 @@ class SACEvaluator:
             self.env = None
 
     def _setup_local(self):
-        first = self.windows[0]
-        self.env = MicrogridEnv(EnvironmentConfig(self.config.case_path, first["episode_steps"],
-                                start_step=first["start_step"], reward_function=self.reward), data=self.data)
-        self.scope = {"bess": [self.config.bess_id]}
-        bess = self.config.bess(self.data)
-        self.observations = LocalObservation(bess, self.scaling, self.config.history_steps,
-                                             self.config.observation_timezone)
-        self.actions = self.env.controller_actions(self.scope, seed=self.config.seed)
+        self.collector = Collector.create(self.config, self.scaling, self.reward, self.data, self.windows[0])
+        self.env, self.observations, self.actions = self.collector.env, self.collector.observations, self.collector.actions
 
     def encode_local(self, observation):
-        local = self.env.observe_controller(self.config.bus or self.observations.bus, self.scope,
-                                            observation=observation, extra_features=self.config.extra_features)
-        return self.observations.encode(local, flatten=self.config.flatten)
+        return self.collector.encode(observation)
 
     @torch.no_grad()
     def _evaluate_windows(self, actor, windows, *, show_progress=False, completed=None):
@@ -71,6 +104,8 @@ class SACEvaluator:
             steps = self.env.idx
             monthly.append({"month": window["month"], "steps": steps, "reward_sum": reward_sum,
                             "mean_reward": reward_sum / steps})
+            if self.config.reward_term in ("node_cost", "feeder_cost"):
+                monthly[-1].update(Evaluator.energy_metrics(self.env, self.config.bess_id, -reward_sum))
             if completed is not None:
                 with completed.get_lock():
                     completed.value += 1
@@ -78,7 +113,7 @@ class SACEvaluator:
 
     @staticmethod
     def _result(monthly):
-        return {"score": sum(row["reward_sum"] for row in monthly) / sum(row["steps"] for row in monthly),
+        return {"score": sum(row["reward_sum"] - row.get("terminal_energy_cost", 0.0) for row in monthly) / sum(row["steps"] for row in monthly),
                 "monthly": monthly}
 
     def evaluate(self, actor):
@@ -95,6 +130,8 @@ class SACEvaluator:
         observations = evaluator.observations
         input_size = observations.flat_size if config.flatten else observations.shape[1]
         actor = Actor(config.network, input_size, evaluator.actions.action_space.shape[0], config).eval()
+        if isinstance(evaluator.actions, ActivePowerActions):
+            actor.power_actions = evaluator.actions
         SACEvaluator._worker = evaluator, actor, completed
 
     @staticmethod
