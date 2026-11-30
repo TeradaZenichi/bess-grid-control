@@ -1,5 +1,8 @@
 {
   "device": "cpu",
+  "environment": "opendss",
+  "num_envs": 64,
+  "dtype": "float64",
   "action_mode": "per_phase",
   "cpu_threads": 4,
   "collectors": 1,

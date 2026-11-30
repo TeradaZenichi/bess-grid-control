@@ -1,3 +1,6 @@
 [submodule "opendss_environment"]
 	path = opendss_environment
 	url = https://github.com/TeradaZenichi/powerflow-opendss-environment.git
+[submodule "torch_environment"]
+	path = torch_environment
+	url = https://github.com/TeradaZenichi/powerflow-torch-environment.git

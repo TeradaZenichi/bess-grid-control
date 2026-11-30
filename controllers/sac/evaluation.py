@@ -37,8 +37,15 @@ class Evaluator:
                             "settings": vars(trainer.config), "scaling": vars(trainer.scaling), "evaluation": current}, temporary)
                 temporary.replace(self.checkpoint)
                 self.best = current
+        return self._record(current)
+
+    def reuse(self, previous, episode, training_steps):
+        return self._record(previous.result() | {"episode": episode, "training_steps": training_steps})
+
+    def _record(self, current):
         with (self.output / "validation.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(current, allow_nan=False) + "\n")
+        return current
 
     @staticmethod
     def energy_metrics(env, bess_id, cost):

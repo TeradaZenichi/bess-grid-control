@@ -226,6 +226,25 @@ class TrainingEpisodesTest(unittest.TestCase):
             self.assertEqual([row["steps"] for row in monthly], [2, 2])
             self.assertAlmostEqual(result["score"], -sum(row["adjusted_cost"] for row in monthly) / 4)
 
+    def test_reuses_validation_until_the_policy_is_updated(self):
+        trainer = SACTrainer()
+        trainer.config.num_training_episodes = 4
+        trainer.config.batch_size = trainer.config.learning_starts = 2
+        trainer.config.update_every = 4
+        trainer.episodes = [window | {"episode_steps": 3} for window in trainer.episodes[:4]]
+        trainer.validation = [trainer.validation[0] | {"episode_steps": 2}]
+        with TemporaryDirectory() as directory, patch("controllers.sac.Config.output_path",
+                lambda config, trial: Config.output_path(config, trial, root=directory)), \
+                patch.object(trainer, "evaluate", wraps=trainer.evaluate) as evaluate:
+            result = trainer.train()
+            log = Path(result["output_path"]) / "validation.jsonl"
+            rows = [json.loads(line) for line in log.read_text().splitlines()]
+
+        self.assertEqual(evaluate.call_count, 2)
+        self.assertEqual([(row["episode"], row["training_steps"]) for row in rows], [(2, 4), (3, 6), (4, 8)])
+        self.assertEqual(rows[1], rows[0] | {"episode": 3, "training_steps": 6})
+        self.assertIn(result["evaluation"]["episode"], (2, 4))
+
     def test_terminal_energy_is_settled_at_closing_buy_and_sell_tariffs(self):
         battery = SimpleNamespace(id="b1", e_cap_kwh=100, soc_init_frac=0.5, eta_charge=0.8,
                                   eta_discharge=0.9, array_charge_kw=[4], array_discharge_kw=[2])

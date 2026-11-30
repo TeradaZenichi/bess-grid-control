@@ -20,6 +20,7 @@ from .networks import Actor, Critic, observation_batch
 from .actions import ActivePowerActions, bess_actions
 from ..normalization import ObservationScaling
 from .replay import ReplayBuffer
+from .torch_replay import TorchReplayPool
 from torch.optim.swa_utils import get_ema_multi_avg_fn
 from .evaluation import Evaluator, SACEvaluator
 from .collection import Collector
@@ -80,6 +81,11 @@ class SACTrainer:
     def train(self, *, trial=None):
         """Train on chronological blocks and score the actor on held-out windows."""
         run_started, validation_wait = perf_counter(), 0.0
+        backend = getattr(self.config, "environment", "opendss")
+        if backend not in {"opendss", "torch"}:
+            raise ValueError("environment must be opendss or torch")
+        if backend == "torch" and (type(self.config.num_envs) is not int or self.config.num_envs < 1):
+            raise ValueError("num_envs must be a positive integer")
         trial = trial or datetime.now(timezone.utc).strftime("trial_%Y%m%d_%H%M%S_%f")
         output = self.config.output_path(trial)
         output.mkdir(parents=True, exist_ok=False)
@@ -105,21 +111,38 @@ class SACTrainer:
 
         self.architecture(input_size, action_size)
 
-        count = self.config.collectors
-        if type(count) is not int or count not in (1, 2):
-            raise ValueError("collectors must be 1 or 2")
-        replays = []
-        for index in range(count):
-            settings = deepcopy(self.config)
-            settings.replay_buffer_size = (settings.replay_buffer_size + index) // count
-            settings.seed += index
-            replays.append(ReplayBuffer(settings, self.initial_state, action_size))
+        vector = None
+        scopes = {self.config.bess_id: {"devices": {"bess": [self.config.bess_id]}, "buses": [bess["bus"]],
+                                       "weights": {self.config.reward_term: 1.0}}}
+        if backend == "torch":
+            from .torch_collection import TorchCollector
+
+            count = max(1, min(self.config.num_envs, self.config.num_training_episodes, len(self.episodes)))
+            queues = [queue for queue in self.episode_queues(count) if queue] or [[]]
+            count = len(queues)
+            if any(queues):
+                vector = TorchCollector(self, count, scopes)
+        else:
+            count = self.config.collectors
+            if type(count) is not int or count not in (1, 2):
+                raise ValueError("collectors must be 1 or 2")
+            queues = self.episode_queues(count)
+        if vector is not None:
+            replays = TorchReplayPool(self.config, self.initial_state, action_size, count, device=self.device)
+        else:
+            replays = []
+            for index in range(count):
+                settings = deepcopy(self.config)
+                settings.replay_buffer_size = (settings.replay_buffer_size + index) // count
+                settings.seed += index
+                replays.append(ReplayBuffer(settings, self.initial_state, action_size))
         self.replay = replays[0]
         rng = np.random.default_rng(self.config.seed)
-        self.env.train.reward_function = Reward(controllers={self.config.bess_id: {"devices": {"bess": [self.config.bess_id]}, "buses": [bess["bus"]], "weights": {self.config.reward_term: 1.0}}})
+        self.env.train.reward_function = Reward(controllers=scopes)
 
         evaluator = Evaluator(self, output)
         pending = None
+        validated_version = 0
         with ExitStack() as resources:
             resources.callback(self.env.train.close)
             resources.callback(self.env.eval.close)
@@ -129,26 +152,29 @@ class SACTrainer:
             executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
             local = Collector(self.env.train, self.observations, self.actions, self.config)
             pools = []
-            if count > 1:
+            if count > 1 and vector is None:
                 for _ in replays:
                     pools.append(resources.enter_context(ProcessPoolExecutor(1, mp_context=get_context("spawn"),
                         initializer=Collector.initialize, initargs=(self.config, self.scaling, self.env.train.reward_function, self.data))))
-            queues = self.episode_queues(count)
             steps = sum(max(1, w["episode_steps"] - 1) for queue in queues for w in queue)
             progress = resources.enter_context(tqdm(total=steps, desc="Training transitions", unit="step", position=1, leave=False))
-            rows = self.collect(local, pools, replays, rng, progress, queues)
-            for completed, (row, updated) in enumerate(tqdm(rows, total=self.config.num_training_episodes, desc="Train episodes"), 1):
+            rows = self.collect(local, pools, replays, rng, progress, queues, vector=vector)
+            for completed, (row, policy_version) in enumerate(tqdm(rows, total=self.config.num_training_episodes, desc="Train episodes"), 1):
                 row["episode"] = completed
                 with (output / "training.jsonl").open("a", encoding="utf-8") as stream:
                     stream.write(json.dumps(row, allow_nan=False) + "\n")
 
-                if updated:
+                if policy_version:
+                    if policy_version == validated_version:
+                        pending = executor.submit(evaluator.reuse, pending, completed, row["total_steps"])
+                        continue
                     if pending is not None:
                         wait_started = perf_counter()
                         pending.result()
                         validation_wait += perf_counter() - wait_started
                     pending = executor.submit(evaluator.validate, deepcopy(self.actor).eval(), deepcopy(self.critic.state_dict()),
                                               completed, row["total_steps"])
+                    validated_version = policy_version
 
             if pending is not None:
                 wait_started = perf_counter()
@@ -162,6 +188,9 @@ class SACTrainer:
                   "initial_timestamp": initial_timestamp, "input_size": input_size, "action_size": action_size,
                   "settings": deepcopy(vars(self.config)), "flatten": self.config.flatten,
                   "trial": trial, "output_path": str(output), "checkpoint": str(evaluator.checkpoint) if evaluation else None}
+        if vector is not None:
+            result.update(effective_num_envs=count, replay_device=str(self.device),
+                          replay_memory_bytes=sum(replay.memory_bytes for replay in replays))
         (output / "initialization.json").write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
         return result
 
@@ -186,25 +215,33 @@ class SACTrainer:
             actions.extend(sampled.cpu().numpy())
         return actions
 
-    def collect(self, local, pools, replays, rng, progress, queues):
+    def collect(self, local, pools, replays, rng, progress, queues, *, vector=None):
         windows = [iter(queue) for queue in queues]
         states, rows = {}, {}
-        total, updated = 0, False
+        total = policy_version = 0
         while True:
+            resets = {}
             for i in range(len(windows)):
                 if i in states:
                     continue
                 window = next(windows[i], None)
                 if window is None:
                     continue
-                states[i] = pools[i].submit(Collector.run, "reset", window).result() if pools else local.reset(window)
+                if vector is None:
+                    states[i] = pools[i].submit(Collector.run, "reset", window).result() if pools else local.reset(window)
+                else:
+                    resets[i] = window
                 replays[i].start_episode()
                 rows[i] = dict(start_step=window["start_step"], steps=0, updates=0, reward_sum=0., started=perf_counter(), metrics={})
+            if resets:
+                states.update(vector.reset(resets))
             if not states:
                 return
             ids = list(states)
-            actions = self.collection_actions(list(states.values()), total)
+            actions = (self.collection_actions(list(states.values()), total) if vector is None
+                       else vector.sample(states, self.actor, total))
             jobs = [pools[i].submit(Collector.run, "step", action) for i, action in zip(ids, actions)] if pools else []
+            vector_steps = vector.step(ids, actions) if vector is not None else None
             finished = []
             due = [i for step, i in enumerate(ids, total + 1)
                    if step >= self.config.learning_starts and step % self.config.update_every == 0]
@@ -213,14 +250,17 @@ class SACTrainer:
                 for i in due.copy():
                     if self.replay_update(rows[i], replays, rng):
                         due.remove(i)
-                        updated = True
+                        policy_version += 1
             for j, (i, action) in enumerate(zip(ids, actions)):
                 total += 1
                 row = rows[i]
-                state, reward, terminated, truncated = jobs[j].result() if jobs else local.step(action)
+                if vector_steps is not None:
+                    state, reward, terminated, truncated = vector_steps[j]
+                else:
+                    state, reward, terminated, truncated = jobs[j].result() if jobs else local.step(action)
                 replays[i].add(states[i], action, reward, state, terminated, truncated)
                 if i in due:
-                    updated |= self.replay_update(row, replays, rng)
+                    policy_version += int(self.replay_update(row, replays, rng))
                 states[i] = state
                 row["reward_sum"] += reward
                 row["steps"] += 1
@@ -229,23 +269,28 @@ class SACTrainer:
                     finished.append(row)
             progress.update(len(ids))
             for row in finished:
+                if isinstance(row["reward_sum"], torch.Tensor):
+                    row["reward_sum"] = row["reward_sum"].item()
                 row.update(total_steps=total, mean_reward=row["reward_sum"] / row["steps"],
                            elapsed_seconds=perf_counter() - row.pop("started"))
                 metrics = row.pop("metrics")
-                if metrics and self.device.type == "cuda":
+                if metrics and self.device.type != "cpu":
                     metrics = dict(zip(metrics, torch.stack(list(metrics.values())).tolist()))
                 for name in ("critic_loss", "actor_loss", "alpha_loss", "alpha"):
                     row["mean_" + name] = metrics[name] / row["updates"] if row["updates"] else None
-                yield row, updated
+                yield row, policy_version
 
     def replay_update(self, row, replays, rng):
         sizes = [len(buffer) for buffer in replays]
         available = sum(sizes)
         if available < self.config.batch_size:
             return False
-        index = rng.choice(len(sizes), p=np.asarray(sizes) / available) if len(sizes) > 1 else 0
-        batch = replays[index].sample()
-        metrics = self.update(batch, device_metrics=True) if self.device.type == "cuda" else self.update(batch)
+        if isinstance(replays, TorchReplayPool):
+            batch = replays.sample(sizes)
+        else:
+            index = rng.choice(len(sizes), p=np.asarray(sizes) / available) if len(sizes) > 1 else 0
+            batch = replays[index].sample()
+        metrics = self.update(batch, device_metrics=True) if self.device.type != "cpu" else self.update(batch)
         for name, value in metrics.items():
             row["metrics"][name] = row["metrics"].get(name, 0.) + value
         row["updates"] += 1

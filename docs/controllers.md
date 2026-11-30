@@ -304,8 +304,9 @@ metrics per episode. `validation.jsonl` records each validation. `actor.pt`
 stores the actor and both online critics, settings, observation scaling and
 evaluation of the best validation score. `initialization.json` summarizes the
 run and points to that checkpoint.
-Run `python train.py --campaign` for six sequential trials with discounts 0.99
-and 0.999, each with seeds 42, 43 and 44. The defaults use 104 episodes, CPU
+Set `CAMPAIGN = True` in `train.py` and run `python train.py` for six sequential
+trials with discounts 0.99 and 0.999, each with seeds 42, 43 and 44.
+The defaults use 104 episodes, CPU
 and four PyTorch threads. Set `device` to `cuda` to train on the GPU.
 `validation_wait_seconds` includes the final wait and is part of `elapsed_seconds`.
 
