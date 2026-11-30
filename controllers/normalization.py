@@ -7,6 +7,25 @@ import numpy as np
 
 class ObservationScaling(SimpleNamespace):
     @classmethod
+    def from_case(cls, case, bus):
+        """Scale by the first line or transformer terminal at `bus` in a Torch case."""
+        network = case.network
+        for element in network.elements:
+            if not element.name.lower().startswith(("line.", "transformer.")):
+                continue
+            for terminal, name in enumerate(element.buses):
+                if name.split(".", 1)[0].lower() != bus.lower():
+                    continue
+                nodes = element.nodes[terminal * element.conductors:(terminal + 1) * element.conductors]
+                phases = [node for node in nodes if node >= 0 and network.nodes[node].rsplit(".", 1)[1] in "123"]
+                v_base_ln_kv = float(network.base_volts[phases[0]]) / 1000
+                return cls(**case.config.get("observation_scaling", {}), s_base_kva=network.base_kva, bus=bus,
+                           v_base_ln_kv=v_base_ln_kv, meter_element=element.name, meter_terminal=terminal + 1,
+                           meter_s_kva=len(phases) * v_base_ln_kv * element.normal_amps[terminal],
+                           meter_phases=len(phases))
+        raise ValueError(f"No line or transformer terminal at {bus!r}")
+
+    @classmethod
     def from_environment(cls, env, bus, meter_element=None):
         settings = json.loads(env.config_path.read_text(encoding="utf-8")).get("observation_scaling", {})
         meter = next(row for row in env.pre_action_branch_measurements

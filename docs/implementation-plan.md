@@ -88,17 +88,17 @@ interface.
 
 ## Run the parent integration
 
-Install the editable package from the `bess-grid-control` root.
+Initialize the submodules and install the requirements from the
+`bess-grid-control` root.
 
 ```text
-python -m pip install -e "./torch_environment[dss]"
+git submodule update --init --recursive
+python -m pip install -r requirements.txt
+python train.py
 ```
 
-To try Torch on CPU, set `environment` to `torch`, `device` to `cpu`,
-`num_envs` to `8` and `dtype` to `float64` in `controllers/sac/config.json`.
-Then run `python train.py`.
-
-`environment=opendss` remains the default. Torch requires the three-phase
+Torch on CPU with FP64 is the default. Set `environment` to `opendss` in
+`controllers/sac/config.json` to use OpenDSS for collection. Torch requires the three-phase
 BESS feature contract with local branch and grid features. It uses up to
 `num_envs` eligible windows and preserves their step counts. Complete
 side-by-side policy comparisons on validation windows before drawing

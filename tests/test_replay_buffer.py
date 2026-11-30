@@ -4,12 +4,18 @@ import unittest
 import numpy as np
 import torch
 
-from controllers.sac.train import ReplayBuffer
+from controllers.sac.torch_replay import TorchReplayBuffer
 
 
 def settings(flatten=False, history=4, capacity=3):
     return SimpleNamespace(flatten=flatten, history_steps=history, replay_buffer_size=capacity,
-                           batch_size=32, seed=42)
+                           batch_size=32, seed=42, nsteps=1, gamma=0.99)
+
+
+def ReplayBuffer(config, observation, action_size):
+    features = observation["history"].shape[-1] if isinstance(observation, dict) else (
+        len(observation) // config.history_steps - 1)
+    return TorchReplayBuffer(config, features, action_size, device="cpu")
 
 
 def observation(values, config):
@@ -17,10 +23,12 @@ def observation(values, config):
     values = values[-config.history_steps:]
     history[-len(values):] = [[value, value + 0.25] for value in values]
     mask = np.arange(config.history_steps) >= config.history_steps - len(values)
-    return np.concatenate((history.ravel(), mask)) if config.flatten else {"history": history, "mask": mask}
+    if config.flatten:
+        return torch.from_numpy(np.concatenate((history.ravel(), mask)).astype(np.float32))
+    return {"history": torch.from_numpy(history), "mask": torch.from_numpy(mask)}
 
 
-class ReplayBufferTest(unittest.TestCase):
+class TorchReplayBufferTest(unittest.TestCase):
     def test_nsteps_stops_at_episode_end_and_preserves_wrapped_history(self):
         for terminated in (False, True):
             config = settings(capacity=3)
@@ -28,7 +36,7 @@ class ReplayBufferTest(unittest.TestCase):
             replay = ReplayBuffer(config, observation([0], config), 1)
             for i in range(4):
                 last = i == 3
-                replay.add(observation(list(range(i + 1)), config), [i], i + 1,
+                replay.add(observation(list(range(i + 1)), config), torch.tensor([i], dtype=torch.float32), i + 1,
                            observation(list(range(i + 2)), config),
                            last and terminated, last and not terminated)
                 self.assertEqual(len(replay), (0, 0, 1, 3)[i])
@@ -36,7 +44,7 @@ class ReplayBufferTest(unittest.TestCase):
                     full = replay.sample(1)
                     self.assertEqual(full["reward"].item(), 2.75)
                     self.assertEqual(full["discount"].item(), 0.125)
-            replay.add(observation([99], config), [99], 99, observation([100], config), False, False)
+            replay.add(observation([99], config), torch.tensor([99], dtype=torch.float32), 99, observation([100], config), False, False)
             batch = replay.sample(32)
             actions = batch["action"][:, 0]
             self.assertEqual(set(actions.tolist()), {2, 3})
@@ -64,7 +72,7 @@ class ReplayBufferTest(unittest.TestCase):
                     next_state = observation(values, config)
                     terminated = step == length - 1 and episode % 2 == 0
                     truncated = step == length - 1 and episode % 2 == 1
-                    replay.add(state, [counter], counter / 10, next_state, terminated, truncated)
+                    replay.add(state, torch.tensor([counter], dtype=torch.float32), counter / 10, next_state, terminated, truncated)
                     expected[counter] = (state, next_state, terminated, truncated)
                     counter += 1
                     if counter > 1:
@@ -74,10 +82,10 @@ class ReplayBufferTest(unittest.TestCase):
                             current, following, terminal, cutoff = expected[int(action)]
                             for name, reference in (("state", current), ("next_state", following)):
                                 if flatten:
-                                    torch.testing.assert_close(batch[name][row], torch.from_numpy(reference))
+                                    torch.testing.assert_close(batch[name][row], reference)
                                 else:
                                     for key in ("history", "mask"):
-                                        torch.testing.assert_close(batch[name][key][row], torch.from_numpy(reference[key]))
+                                        torch.testing.assert_close(batch[name][key][row], reference[key])
                             self.assertAlmostEqual(batch["reward"][row].item(), action / 10, places=5)
                             self.assertEqual(batch["terminated"][row].item(), terminal)
                             self.assertEqual(batch["truncated"][row].item(), cutoff)
@@ -87,7 +95,7 @@ class ReplayBufferTest(unittest.TestCase):
     def test_insertion_copies_values_and_external_reset_clears_history(self):
         config = settings(history=1)
         state, following = observation([1], config), observation([2], config)
-        action = np.array([0.5], dtype=np.float32)
+        action = torch.tensor([0.5])
         replay = ReplayBuffer(config, state, 1)
         replay.add(state, action, 1, following, False, False)
         state["history"][:] = 99
@@ -99,15 +107,15 @@ class ReplayBufferTest(unittest.TestCase):
         self.assertEqual(batch["action"].item(), 0.5)
         config = settings(capacity=1)
         replay = ReplayBuffer(config, observation([0], config), 1)
-        replay.add(observation([1], config), [1], 0, observation([1, 2], config), False, False)
+        replay.add(observation([1], config), torch.tensor([1], dtype=torch.float32), 0, observation([1, 2], config), False, False)
         replay.start_episode()
-        replay.add(observation([7], config), [7], 0, observation([7, 8], config), False, False)
+        replay.add(observation([7], config), torch.tensor([7], dtype=torch.float32), 0, observation([7, 8], config), False, False)
         self.assertEqual(replay.sample(1)["state"]["mask"].tolist(), [[False, False, False, True]])
 
     def test_terminal_none_is_supported_without_reusing_reset_observation(self):
         config = settings(capacity=1)
         replay = ReplayBuffer(config, observation([1], config), 1)
-        replay.add(observation([1], config), [0], 2, None, True, False)
+        replay.add(observation([1], config), torch.tensor([0], dtype=torch.float32), 2, None, True, False)
         batch = replay.sample(1)
         self.assertTrue(batch["terminated"].item())
         self.assertFalse(batch["truncated"].item())
@@ -115,13 +123,13 @@ class ReplayBufferTest(unittest.TestCase):
 
     def test_storage_is_compact_for_week_long_history_and_sampling_is_seeded(self):
         config = settings(history=672, capacity=10000)
-        initial = {"history": np.zeros((672, 32), dtype=np.float32), "mask": np.ones(672, dtype=bool)}
+        initial = {"history": torch.zeros((672, 32)), "mask": torch.ones(672, dtype=torch.bool)}
         replay = ReplayBuffer(config, initial, 6)
         self.assertLess(replay.memory_bytes, 4 * 1024**2)
         buffers = [ReplayBuffer(settings(), observation([0], settings()), 1) for _ in range(2)]
         for buffer in buffers:
             for i in range(3):
-                buffer.add(observation([i], settings()), [i], i, observation([i + 1], settings()), True, False)
+                buffer.add(observation([i], settings()), torch.tensor([i], dtype=torch.float32), i, observation([i + 1], settings()), True, False)
         torch.testing.assert_close(buffers[0].sample()["action"], buffers[1].sample()["action"])
 
 

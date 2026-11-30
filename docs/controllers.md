@@ -203,9 +203,10 @@ DST through UTC chronology. Returned arrays are private copies.
 GRU share the same features/history budget. [normalization.py](../controllers/normalization.py)
 provides fixed scales shared by neural controllers; no mean/variance estimation
 or clipping is applied. The scenario `observation_scaling` block supplies voltage,
-VUF and price references. Transformer winding kVA and local voltage base come
-from OpenDSS; line meters use phase count times nominal phase voltage times
-normal current rating. BESS inverter kVA comes from its device parameters.
+VUF and price references. Training derives the meter from the first line or
+transformer terminal at the BESS bus in the Torch case; its rating is phase count
+times nominal phase voltage times normal current rating (the transformer kVA for
+the 5-bus case). BESS inverter kVA comes from its device parameters.
 
 The environment's physical observations and rule-based thresholds stay unchanged.
 Raw phase currents are omitted from the neural vector because loading already
@@ -306,8 +307,11 @@ evaluation of the best validation score. `initialization.json` summarizes the
 run and points to that checkpoint.
 Set `CAMPAIGN = True` in `train.py` and run `python train.py` for six sequential
 trials with discounts 0.99 and 0.999, each with seeds 42, 43 and 44.
-The defaults use 104 episodes, CPU
-and four PyTorch threads. Set `device` to `cuda` to train on the GPU.
+The defaults use 104 episodes, Torch collection in FP64 on CPU, and four PyTorch
+threads. Set `device` to `cuda` to train on the GPU. Training and validation run
+only in the Torch environment: `num_envs` lanes collect training windows and
+validation runs every held-out window at once, one lane per window, in a
+background thread. Checkpoints still load in the OpenDSS evaluation tools.
 `validation_wait_seconds` includes the final wait and is part of `elapsed_seconds`.
 
 `SACTrainer(config=None)` accepts a SAC `Config` instance or creates one from the
@@ -322,9 +326,7 @@ It returns the episode plan, effective settings, and the best evaluation.
 energy for node and feeder costs. Each window prices a deficit at the closing buy
 tariff divided by charging efficiency and credits surplus at the closing sell
 tariff times discharging efficiency. This estimates settlement at the meter.
-Monthly records include raw and adjusted costs, SoC, throughput and voltage
-violation hours. `trainer.initial_state` contains the
-encoded first observation for debugging.
+Monthly records include raw and adjusted costs and initial/final SoC.
 The requested normalized action belongs in replay; executed P/Q remains in
 the next observation. Episode boundaries must handle termination/truncation
 and clear the observation history correctly.
@@ -346,15 +348,17 @@ chronological order, without sampling. There are 13 training blocks (281 days,
 belongs to exactly one split; 2024 is excluded from both. Training blocks range
 from 10 to 24 calendar days, with interval counts accounting for DST.
 
-`SACTrainer.__init__()` loads scenario data once into `self.data`, then creates
+`SACTrainer.__init__()` loads the Torch case once into `self.case`, then creates
 `self.episodes` and `self.validation` once. Repeated `train()` calls reuse these
-objects. Both environments share the loaded frames/profiles via `data=self.data`,
-while device state, results, dataset offsets and OpenDSS contexts stay separate.
+objects. The training and validation environments share that case while keeping
+their own lane state.
 Treat cached source data as read-only. Create a new trainer for another scenario
 or split; changing the seed does not change the calendar coverage.
 
-`num_training_episodes=13` covers one full cycle by default. The loop visits
-blocks in chronological order and restarts from the first after the thirteenth.
+`num_training_episodes=13` covers one full cycle (the default config uses 104,
+eight cycles). The year repeats in chronological order up to the budget, and
+its blocks are dealt to the Torch lanes in turn (lane `i` gets blocks `i`,
+`i + lanes`, ...). With 13 or more lanes, each lane trains one block per cycle.
 Each block determines its own `episode_steps`; there is no fixed SAC episode
 length setting. This duration is separate from the eight-step observation history.
 `EnvironmentConfig(start_step=i, episode_steps=n)` selects `[i, i+n)`.
@@ -733,6 +737,17 @@ data split, seeds, code versions and checkpoint identity. Report differing
 observation/history budgets and distinguish discounted training returns from
 undiscounted economic scores. The teacher is optional for comparison or initialization.
 
-Pass `eval_workers=N` to `SACTrainer` to split validation windows across N CPU worker processes. The default uses one background thread. Set `update_every` to the number of environment steps between gradient updates (default 1).
+Set `update_every` to the number of environment steps between gradient updates (default 1).
+Each Torch lane keeps its own chronological replay; the lanes share the configured total capacity.
+Warm-up and update intervals count global transitions. Episode records follow completion order.
+`learning_starts` must be at least `batch_size` plus one pending transition per lane
+for each extra n-step (`lanes * (nsteps - 1)`); `train()` rejects smaller values.
 
-Set `collectors` in `sac/config.json` to 2 to run two training windows in separate OpenDSS processes. The default is 1. Both processes use the same batched actor. While they advance, SAC updates from separate chronological replays sharing the configured total capacity. Warm-up and update intervals count global transitions. Episode records follow completion order; windows ending in the same round share a policy snapshot.
+Run `python -m tools.benchmark_sac` on the training machine before long runs. It times one
+13-lane environment step and one SAC update per device and thread count, estimates the full
+default run for each `update_every`, then runs short fixed-seed trainings for every
+combination. Results go to `results/benchmarks/sac/<timestamp>/` (`components.csv`,
+`training.csv`, `machine.json`). The short-run score only checks that a setting trains;
+compare `update_every` values by the validation score of full runs. For CUDA, install the
+PyTorch wheel for your CUDA version from pytorch.org (the default Windows wheel is CPU-only)
+and check `torch.cuda.is_available()`. `device` moves both the environment and the networks.

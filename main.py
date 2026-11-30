@@ -4,7 +4,7 @@ from pathlib import Path
 from controllers import Controller
 from controllers.base import Config
 from controllers.normalization import ObservationScaling
-from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, PhaseAction, TotalAction
+from opendss_environment import Action, EnvironmentConfig, MicrogridEnv
 from tools.reporting import save_results
 
 
@@ -30,12 +30,7 @@ def main(controller_settings=None):
             local = env.observe_controller(policy.bus, {"bess": [policy.id]},
                                            extra_features=policy.extra_features, observation=observation)
             commands[policy.id] = policy.act(local, {})
-        action = Action(bess=commands, pv={
-            device.id: PhaseAction(observation["pv"][device.id]["available_pu"])
-            if device.dispatch_mode == "per_phase"
-            else TotalAction(sum(observation["pv"][device.id]["available_pu"].values()))
-            for device in env.pv_list
-        }) if policies else None
+        action = env.compose_actions(Action(bess=commands), observation=observation) if policies else None
         observation, _, terminated, truncated, _ = env.step(action)
         if terminated or truncated:
             break

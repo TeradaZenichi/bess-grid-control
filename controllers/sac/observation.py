@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
+import pandas as pd
 
 
 PHASES = ("a", "b", "c")
@@ -18,6 +19,16 @@ FEATURE_NAMES = (
     "buy_price_scaled", "sell_price_scaled",
     *(f"{period}_{fn}" for period in ("day", "week", "year") for fn in ("sin", "cos")),
 )
+
+
+def calendar_features(timestamps, timezone_name):
+    """Daily, weekly and yearly sin/cos cycles for a vector of UTC timestamps."""
+    clock = pd.DatetimeIndex(timestamps).tz_convert(timezone_name)
+    day = (clock.hour * 3600 + clock.minute * 60 + clock.second).to_numpy() / 86400
+    year = np.where(clock.is_leap_year, 366, 365)
+    cycles = np.stack((day, (clock.day_of_week.to_numpy() + day) / 7, (clock.day_of_year.to_numpy() - 1 + day) / year), axis=-1)
+    angles = 2 * np.pi * cycles
+    return np.stack((np.sin(angles), np.cos(angles)), axis=-1).reshape(len(clock), -1)
 
 
 class LocalObservation:

@@ -5,17 +5,14 @@ import torch
 
 
 class TorchReplayBuffer:
-    def __init__(self, config, observation, action_size, *, device, data=None):
+    def __init__(self, config, features, action_size, *, device, data=None):
         self.capacity, self.nsteps = config.replay_buffer_size, config.nsteps
-        if type(self.nsteps) is not int or not 1 <= self.nsteps <= self.capacity:
-            raise ValueError("nsteps must be an integer between 1 and each replay capacity")
         self.gamma, self.batch_size = config.gamma, config.batch_size
         self.history_steps, self.flatten = config.history_steps, config.flatten
         self.device = torch.empty((), device=device).device
         self.generator = torch.Generator(device=self.device).manual_seed(config.seed)
         self.total = self.episode = self.episode_start = 0
         self.slots = self.capacity + self.history_steps - 1
-        features = torch.as_tensor(self._latest(observation)).numel()
         self.data = data if data is not None else self._allocate(self.slots, features, action_size, self.device)
         self.offsets = torch.arange(self.history_steps - 1, -1, -1, device=self.device)
 
@@ -117,12 +114,9 @@ class TorchReplayBuffer:
 class TorchReplayPool:
     """Independent lane rings in shared storage, sampled in one batch."""
 
-    def __init__(self, config, observation, action_size, count, *, device):
+    def __init__(self, config, features, action_size, count, *, device):
         capacities = [(config.replay_buffer_size + lane) // count for lane in range(count)]
         sizes = [capacity + config.history_steps - 1 for capacity in capacities]
-        features = observation["history"].shape[-1] if isinstance(observation, dict) else (
-            len(observation) // config.history_steps - 1
-        )
         self.data = TorchReplayBuffer._allocate(sum(sizes), features, action_size, device)
         self.buffers, offsets = [], []
         start = 0
@@ -131,7 +125,7 @@ class TorchReplayPool:
             settings.replay_buffer_size = capacity
             settings.seed += lane
             view = {name: values[start:start + size] for name, values in self.data.items()}
-            self.buffers.append(TorchReplayBuffer(settings, observation, action_size, device=device, data=view))
+            self.buffers.append(TorchReplayBuffer(settings, features, action_size, device=device, data=view))
             offsets.append(start)
             start += size
         self.first = self.buffers[0]
@@ -141,6 +135,13 @@ class TorchReplayPool:
 
     def __getitem__(self, lane):
         return self.buffers[lane]
+
+    def __iter__(self):
+        return iter(self.buffers)
+
+    @property
+    def memory_bytes(self):
+        return sum(values.numel() * values.element_size() for values in self.data.values())
 
     def sample(self, eligible):
         first = self.first
