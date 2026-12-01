@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "formulation": "three_phase_ivr",
+  "name": "case5_mv_lv_ev_pv_bess_pv_node_bus005lv",
+  "files": {
+    "demand": "../5bus/unbalanced_demand.csv",
+    "prices": "../prices/standard_prices.csv",
+    "devices": "devices.json",
+    "pv": "../5bus_pv_node/pv_node.csv",
+    "ev_sessions": "../../EV/ev_sessions.csv"
+  },
+  "base": {
+    "s_base_kva": 1000.0,
+    "v_base_kv": 11.0
+  },
+  "observation_scaling": {
+    "voltage_deviation_ref_pu": 0.05,
+    "vuf_ref_pct": 2.0,
+    "price_ref_per_kwh": 0.2
+  },
+  "training_split": {
+    "year": 2023,
+    "timezone": "Europe/Zurich",
+    "validation_start_day": 15,
+    "validation_end_day": 22
+  },
+  "network": {
+    "master": "../5bus/dss/Master.dss",
+    "slack_bus": "bus_001",
+    "representation": "three_phase",
+    "load_bus_map": {
+      "bus_002": "bus_002_lv",
+      "bus_003": "bus_003_lv",
+      "bus_004": "bus_004_lv",
+      "bus_005": "bus_005_lv"
+    }
+  },
+  "grid": {
+    "bus": "bus_001",
+    "v_ref_pu": 1.0,
+    "p_import_max_kw": 2000.0,
+    "p_export_max_kw": 2000.0,
+    "q_max_kvar": 2000.0,
+    "feed_in_tariff_ratio": 0.2
+  },
+  "voltage_limits": {
+    "v_min_pu": 0.95,
+    "v_max_pu": 1.05
+  },
+  "ev": {
+    "session_information": "target_deadline"
+  }
+}

@@ -4,6 +4,24 @@ Paths in this index are relative to the data directory.
 
 - `switzerland/5bus/`: active network, demand and device configuration.
 - `switzerland/5bus/pv.csv`: fixed solar generation in kW, aligned with demand.
+- `switzerland/5bus_pv_node/`: high-PV variant of the 5-bus case. The PV at
+  `bus_005` is scaled to 600 kWp and 100 kWp of rooftop PV is added at the BESS node
+  (`bus_004_lv`), split 50/30/20% over phases a/b/c. Both use the `pv1` profile
+  (`pv_node.csv`); network, demand, tariff and EV files are reused from the 5-bus
+  case. The BESS sits at the weak end of the feeder.
+- `switzerland/5bus_pv_node_bus005lv/`: the same network and PV, with the BESS and
+  its rooftop PV moved to `bus_005_lv`, next to the large PV.
+
+With the BESS idle in 2023 (perfect-foresight margins on the validation weeks):
+
+| Case | Undervoltage | Overvoltage at node | VUF > 2% | Max `node_cost` saving |
+|---|---|---|---|---|
+| `5bus_pv_node` (`bus_004_lv`) | 2.9% | 0% | 2.7% | 8.3% |
+| `5bus_pv_node_bus005lv` | 0% | 8.7% | 0% | 17.0% |
+
+The feeder exports in 23.5% of intervals and is above 1.05 pu somewhere in 5.4 to
+8.9% of them, so absorbing surplus from another bus (`feeder_cost`) is also relevant.
+Branches stay below 80% loading. Select a case with `case_path`.
 - `switzerland/prices/standard_prices.csv`: active electricity tariff.
 - `EV/ev_sessions.csv`: EV sessions consumed by the environment.
 - `EV/evse_connections.csv`: companion connection matrix aligned with demand timestamps.
