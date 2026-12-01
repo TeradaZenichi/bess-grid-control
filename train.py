@@ -1,22 +1,26 @@
-"""Run SAC training/HPO from the terminal or editor debugger."""
-from datetime import datetime, timezone
+"""Run one SAC training, or an Optuna study (start several terminals to run it in parallel)."""
+import optuna
 
+from controllers.sac import Config
 from controllers.sac.train import SACTrainer
 
 
-CAMPAIGN = False
+STUDY = "sac_v1"  # new name whenever the search space in SACTrainer.hpo changes
+OPTUNA = True
+HOURS = 10
 
 
 def main():
-    trainer = SACTrainer()
-    if not CAMPAIGN:
-        return trainer.hpo()
-
-    run = datetime.now(timezone.utc).strftime("trial_%Y%m%d_%H%M%S_%f")
-    for gamma in (0.99, 0.999):
-        for seed in (42, 43, 44):
-            trainer.config.gamma, trainer.config.seed = gamma, seed
-            trainer.train(trial=f"{run}_gamma_{gamma}")
+    if not OPTUNA:
+        return SACTrainer().train()
+    config = Config()
+    folder = config.output_path(STUDY).parents[2] / "optuna"  # .../<case>/sac/<mode>/<reward_term>/optuna
+    folder.mkdir(parents=True, exist_ok=True)
+    study = optuna.create_study(
+        study_name=STUDY, storage=f"sqlite:///{(folder / f'{STUDY}.db').as_posix()}", load_if_exists=True,
+        direction="maximize", sampler=optuna.samplers.TPESampler(constant_liar=True), pruner=optuna.pruners.HyperbandPruner(min_resource=15, max_resource=config.num_training_episodes))
+    study.optimize(lambda trial: SACTrainer().hpo(trial), timeout=HOURS * 3600)
+    return study
 
 
 if __name__ == "__main__":

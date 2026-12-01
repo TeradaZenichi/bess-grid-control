@@ -54,6 +54,9 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, check
             policies = [Controller(device, config.evaluation["controller_settings"],
                                    scaling=ObservationScaling.from_environment(env, device["bus"]))
                         for device in env.data["devices"].get("bess", [])]
+        for policy in policies:
+            if hasattr(policy, "observations"):
+                policy.observations.prices = pd.Series(env.data["prices"], index=pd.to_datetime(env.data["timestamps"], utc=True))
         env.reward_function = Reward(controllers={policy.id: {
             "devices": {"bess": [policy.id]}, "buses": [policy.bus], "weights": {"node_cost": 1.0},
         } for policy in policies})

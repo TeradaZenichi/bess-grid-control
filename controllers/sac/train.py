@@ -8,6 +8,7 @@ from time import perf_counter
 from types import SimpleNamespace
 
 import numpy as np
+import optuna
 import torch
 from torch import nn
 from torch.optim.swa_utils import get_ema_multi_avg_fn
@@ -37,6 +38,7 @@ class SACTrainer:
         torch.set_num_threads(self.config.cpu_threads)
         self.case = load_case(self.config.case_path)
         self.episodes, self.validation = split_episodes(self.case)
+        self.optuna_trial, self.prune = None, False
 
     def architecture(self, input_size, action_size):
         self.actor = Actor(self.config.network, input_size, action_size, self.config)
@@ -83,7 +85,7 @@ class SACTrainer:
         if config.learning_starts < config.batch_size + min(config.num_envs, len(self.episodes)) * (config.nsteps - 1):
             raise ValueError("learning_starts must cover one batch plus each lane's pending n-step transitions")
         queues = self.episode_queues(max(1, min(config.num_envs, len(self.episodes), config.num_training_episodes)))
-        self.collector = TorchCollector(self, len(queues), scopes)
+        self.collector = TorchCollector(self, len(queues), scopes, shaped=config.reward_term == "node_cost")
         self.validator = TorchCollector(self, len(self.validation), scopes)
         self.replay = TorchReplayPool(config, len(FEATURE_NAMES), action_size, len(queues), device=self.device)
 
@@ -98,6 +100,8 @@ class SACTrainer:
                 row["episode"] = episode
                 with (output / "training.jsonl").open("a", encoding="utf-8") as stream:
                     stream.write(json.dumps(row, allow_nan=False) + "\n")
+                if self.prune:
+                    raise optuna.TrialPruned()
                 if not version:
                     continue
                 if version == validated_version:
@@ -274,19 +278,24 @@ class SACTrainer:
     def _reuse(self, output, previous, episode, training_steps):
         return self._record(output, previous.result() | {"episode": episode, "training_steps": training_steps})
 
-    @staticmethod
-    def _record(output, current):
+    def _record(self, output, current):
         with (output / "validation.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(current, allow_nan=False) + "\n")
+        if self.optuna_trial:
+            self.optuna_trial.report(current["score"], current["episode"])
+            self.prune = self.optuna_trial.should_prune()
         return current
 
-    def hpo(self, *, trial=None):
-        # Create the objective, then assign trial suggestions directly to self.config.
-        # Set architecture first (loads its defaults), then history/layer/algorithm settings.
-        # Each train() run must use fresh networks/replay and comparable budgets.
-        # The study will maximize result["score"]; keep final test periods/seeds separate.
-        return self.train(trial=trial)
+    def hpo(self, trial):
+        """Optuna objective: sample the settings, train, and return the best validation score."""
+        config = self.config
+        config.gamma = 1 - trial.suggest_float("one_minus_gamma", 5e-4, 5e-3, log=True)
+        config.nsteps = trial.suggest_categorical("nsteps", [1, 2, 4, 8])
+        config.replay_buffer_size = trial.suggest_categorical("replay_buffer_size", [20_000, 50_000, 100_000])
+        config.critic_lr = trial.suggest_float("critic_lr", 1e-4, 1e-3, log=True)
+        self.optuna_trial = trial
+        return self.train(trial=f"{trial.study.study_name}_trial_{trial.number:03d}")["score"]
 
 
 if __name__ == "__main__":
-    SACTrainer().hpo()
+    SACTrainer().train()

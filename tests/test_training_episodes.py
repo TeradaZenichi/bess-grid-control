@@ -67,11 +67,11 @@ class TrainingEpisodesTest(unittest.TestCase):
                 result = trainer.train()
                 self.assertEqual(result["status"], "episodes_ready")
                 self.assertIsNone(result["score"])
-                self.assertEqual(result["input_size"], 132 if architecture == "mlp" else 32)
-                self.assertEqual(result["action_size"], 6)
+                self.assertEqual(result["input_size"], 228 if architecture == "mlp" else 56)
+                self.assertEqual(result["action_size"], 1)
                 self.assertEqual(trainer.validator.count, 12)
                 self.assertEqual(trainer.replay.first.total, 0)
-                self.assertLess(result["replay_memory_bytes"], 4 * 1024**2)
+                self.assertLess(result["replay_memory_bytes"], 6 * 1024**2)
                 output = Path(result["output_path"])
                 self.assertEqual(json.loads((output / "initialization.json").read_text()), result)
                 self.assertEqual(output.parts[-3:], (architecture, result["trial"], "seed_42"))
@@ -79,7 +79,7 @@ class TrainingEpisodesTest(unittest.TestCase):
                 mask = state[-4:] if architecture == "mlp" else state["mask"]
                 self.assertEqual(int(mask.sum()), 1)
                 action, _ = trainer.actor(stack_states([state]))
-                self.assertEqual(tuple(action.shape), (1, 6))
+                self.assertEqual(tuple(action.shape), (1, 1))
                 self.assertEqual(tuple(trainer.critic.q1(stack_states([state]), action).shape), (1, 1))
                 for online, target in zip(trainer.critic.parameters(), trainer.target.parameters()):
                     torch.testing.assert_close(online, target)
@@ -98,7 +98,8 @@ class TrainingEpisodesTest(unittest.TestCase):
                 self.assertEqual(len(replay), 2)
                 self.assertEqual(replay.data["terminated"][:2, 0].tolist(), [False, False])
                 self.assertEqual(replay.data["truncated"][:2, 0].tolist(), [False, True])
-                torch.testing.assert_close(replay.sample(4)["discount"], torch.full((4, 1), trainer.config.gamma))
+                discount = replay._sample_indices(torch.tensor([0, 1]))["discount"][:, 0]
+                torch.testing.assert_close(discount, torch.full((2,), trainer.config.gamma))
                 self.assertTrue(torch.isfinite(replay.data["reward"][:2]).all())
                 self.assertTrue((replay.data["action"][:2].abs() <= 1).all())
 

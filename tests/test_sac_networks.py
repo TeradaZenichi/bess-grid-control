@@ -21,8 +21,8 @@ SCALING = ObservationScaling(s_base_kva=1000)
 
 def state(architecture):
     if architecture == "mlp":
-        return np.linspace(-1, 1, 264, dtype=np.float32)
-    return {"history": np.linspace(-1, 1, 256, dtype=np.float32).reshape(8, 32),
+        return np.linspace(-1, 1, 456, dtype=np.float32)
+    return {"history": np.linspace(-1, 1, 448, dtype=np.float32).reshape(8, 56),
             "mask": np.array([False] * 5 + [True] * 3)}
 
 
@@ -69,7 +69,7 @@ class SACNetworksTest(unittest.TestCase):
     def test_actor_twin_critics_shapes_gradients_and_independence(self):
         for architecture in ("mlp", "gru"):
             with self.subTest(architecture=architecture):
-                controller = SACController(BESS, {"architecture": architecture}, scaling=SCALING)
+                controller = SACController(BESS, {"architecture": architecture, "action_mode": "per_phase"}, scaling=SCALING)
                 critics = [Critic(controller.architecture, controller.input_size, controller.action_size,
                                   controller.architecture_config) for _ in range(2)]
                 observations = observation_batch([state(architecture)] * 4)
@@ -99,11 +99,11 @@ class SACNetworksTest(unittest.TestCase):
         torch.testing.assert_close(action, torch.tensor([[1., -1.]] * 3))
 
     def test_normalized_requests_convert_to_network_pu_in_action_order(self):
-        controller = SACController(BESS, scaling=SCALING)
+        controller = SACController(BESS, {"action_mode": "per_phase"}, scaling=SCALING)
         command = controller.command(np.array([1, -1, 0, -1, 1, 0]))
         np.testing.assert_allclose(list(command.p_pu.values()), [0.04 / 3, -0.04 / 3, 0])
         np.testing.assert_allclose(list(command.q_pu.values()), [-0.05 / 3, 0.05 / 3, 0])
-        aggregate = SACController(BESS | {"dispatch_mode": "aggregate"}, scaling=SCALING)
+        aggregate = SACController(BESS | {"dispatch_mode": "aggregate"}, {"action_mode": "per_phase"}, scaling=SCALING)
         command = aggregate.command(np.array([-1, 1]))
         self.assertEqual(aggregate.action_size, 2)
         self.assertAlmostEqual(command.p_pu, -0.04)

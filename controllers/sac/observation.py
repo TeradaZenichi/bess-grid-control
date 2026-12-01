@@ -18,6 +18,7 @@ FEATURE_NAMES = (
     *(f"previous_{power}_{p}_scaled" for power in ("p", "q") for p in PHASES),
     "buy_price_scaled", "sell_price_scaled",
     *(f"{period}_{fn}" for period in ("day", "week", "year") for fn in ("sin", "cos")),
+    *(f"buy_price_{hour}h_ahead_scaled" for hour in range(1, 25)),
 )
 
 
@@ -45,6 +46,7 @@ class LocalObservation:
         self.shape = (history_steps, len(FEATURE_NAMES))
         self.flat_size = history_steps * (len(FEATURE_NAMES) + 1)
         self.timezone = ZoneInfo(timezone_name)
+        self.prices = None  # buy price Series indexed by UTC timestamp; None repeats the current price
         self.reset()
 
     def reset(self):
@@ -86,11 +88,15 @@ class LocalObservation:
         prices = [observation["grid"][f"{side}_price_per_kwh"] for side in ("buy", "sell")]
         imported = self.scaling.power([-p, -q], self.scaling.meter_s_kva, self.scaling.meter_phases)
         previous = self.scaling.power(previous, self.device_rating, self.device_phases)
+        ahead = np.full(24, prices[0])
+        if self.prices is not None:
+            times = pd.Timestamp(timestamp) + pd.to_timedelta(np.arange(1, 25), unit="h")
+            ahead = self.prices.to_numpy()[np.minimum(self.prices.index.searchsorted(times), len(self.prices) - 1)]
         return np.concatenate((
             self.scaling.voltage(voltage), np.column_stack((np.sin(relative), np.cos(relative))).ravel(),
             *imported, loading / 100,
             [self.scaling.vuf(100 * abs(negative) / abs(positive)), state["soc_before_frac"]],
-            *previous, self.scaling.price(prices), self._calendar(timestamp),
+            *previous, self.scaling.price(prices), self._calendar(timestamp), self.scaling.price(ahead),
         ), dtype=np.float32)
 
     def _calendar(self, timestamp):

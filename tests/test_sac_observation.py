@@ -50,8 +50,8 @@ class SACObservationTest(unittest.TestCase):
     def test_named_features_meter_signs_units_and_padding(self):
         encoder = self.make_encoder()
         result = encoder.encode(sample())
-        self.assertEqual(len(FEATURE_NAMES), 32)
-        self.assertEqual(result["history"].shape, (8, 32))
+        self.assertEqual(len(FEATURE_NAMES), 56)
+        self.assertEqual(result["history"].shape, (8, 56))
         self.assertEqual(result["mask"].tolist(), [False] * 7 + [True])
         np.testing.assert_array_equal(result["history"][:-1], 0)
         values = dict(zip(FEATURE_NAMES, result["history"][-1]))
@@ -65,7 +65,7 @@ class SACObservationTest(unittest.TestCase):
         self.assertAlmostEqual(values["vuf_scaled"], 0, places=6)
         self.assertAlmostEqual(values["angle_b_minus_a_sin"], -np.sqrt(3) / 2)
         flat = encoder.encode(sample(), flatten=True)
-        self.assertEqual(flat.shape, (264,))
+        self.assertEqual(flat.shape, (456,))
         self.assertEqual(flat.dtype, np.float32)
         np.testing.assert_array_equal(flat[-8:], result["mask"])
 
@@ -173,8 +173,8 @@ class SACObservationTest(unittest.TestCase):
         gru = ObservationSAC(BESS, {"architecture": "gru"}, scaling=SCALING)
         self.assertEqual(mlp.extra_features, ("grid", "branches"))
         flat, sequence = mlp.observe(sample()), gru.observe(sample())
-        np.testing.assert_array_equal(flat[:256], sequence["history"].ravel())
-        np.testing.assert_array_equal(flat[256:], sequence["mask"])
+        np.testing.assert_array_equal(flat[:448], sequence["history"].ravel())
+        np.testing.assert_array_equal(flat[448:], sequence["mask"])
         mlp.observe(sample(1))
         mlp.reset()
         self.assertEqual(mlp.observe(sample())[-8:].sum(), 1)
@@ -191,7 +191,7 @@ class SACObservationTest(unittest.TestCase):
         after, _, _, _, _ = env.step(Action(bess={"b1": TotalAction(0.5)}, pv={"pv1": TotalAction(0)}))
         local = env.observe_controller(policy.bus, {"bess": [policy.id]}, observation=after,
                                        extra_features=policy.extra_features)
-        vector = policy.observe(local)[:256].reshape(8, 32)[-1]
+        vector = policy.observe(local)[:448].reshape(8, 56)[-1]
         values = dict(zip(FEATURE_NAMES, vector))
         self.assertAlmostEqual(sum(values[f"previous_p_{p}_scaled"] for p in "abc"), 2.4, places=6)
         self.assertAlmostEqual(values["p_import_a_scaled"], -next(f["p_flow_pu"] for f in local["branches"] if f["phase"] == "a") * 12, places=6)

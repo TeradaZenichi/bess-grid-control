@@ -2,3 +2,4 @@
 -e ./torch_environment[dss]
 torch>=2.10,<3
 tqdm>=4.66,<5
+optuna>=5,<6
