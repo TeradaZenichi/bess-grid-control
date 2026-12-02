@@ -4,7 +4,7 @@
   "name": "case5_mv_lv_ev_pv_bess",
   "files": {
     "demand": "unbalanced_demand.csv",
-    "prices": "../prices/standard_prices.csv",
+    "prices": "../prices/standard_prices_2023_tariff.csv",
     "devices": "devices.json",
     "pv": "pv.csv",
     "ev_sessions": "../../EV/ev_sessions.csv"

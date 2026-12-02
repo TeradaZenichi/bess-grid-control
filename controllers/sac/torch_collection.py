@@ -14,15 +14,11 @@ def stack_states(states):
 
 
 class TorchCollector:
-    def __init__(self, trainer, count, scopes, shaped=False):
+    def __init__(self, trainer, count, scopes, training=False):
         config, scaling = trainer.config, trainer.scaling
-        # Training lanes: random initial SoC, node cost relative to an idle battery and
-        # potential-based shaping with the stored energy valued at the mean buy price.
-        self.shaped = shaped
+        self.trainer = trainer if training else None  # training lanes use the trainer's initial_soc and reward
         self.prices = torch.as_tensor(trainer.case.prices[:, 0], device=trainer.device)
         self.ahead = torch.arange(4, 97, 4, device=trainer.device)
-        steps = [step for window in trainer.episodes for step in range(window["start_step"], window["end_step_exclusive"])]
-        self.energy_value = float(self.prices[steps].mean()) * trainer.bess["e_cap_kwh"]
         self.env = env = MicrogridEnv(trainer.case, num_envs=count, device=trainer.device,
                                      dtype=getattr(torch, config.dtype), controllers=scopes)
         self.count, self.config, self.scaling, self.actions = count, config, scaling, trainer.actions
@@ -92,10 +88,8 @@ class TorchCollector:
             starts[lane], lengths[lane], mask[lane] = window["start_step"], window["episode_steps"], True
             self.remaining[lane] = lengths[lane] if full else max(1, lengths[lane] - 1)
         soc = self.env.bess.initial_soc.expand(self.count, -1).clone()
-        if self.shaped:
-            bess = self.env.case.bess[self.target].config
-            for lane in windows:
-                soc[lane, self.target] = bess["soc_min_frac"] + float(torch.rand(())) * (bess["soc_max_frac"] - bess["soc_min_frac"])
+        for lane, value in (self.trainer.initial_soc(windows) if self.trainer else {}).items():
+            soc[lane, self.target] = value
         obs, info = self.env.reset(start_step=starts, episode_steps=lengths, mask=mask, soc=soc)
         self.encode(obs, info["reset"], clear=True)
         return self._states(windows)
@@ -121,23 +115,14 @@ class TorchCollector:
         self.encode(observation, observation.active)
         states = self._states(ids)
         rewards = info["rewards"]["controllers"][self.config.bess_id]
-        if self.shaped:
-            # r = -C(L + p) gives the node import P = L + p; add back C(L), the idle-battery cost.
-            dt, (buy, sell) = env.case.dt_h, before.rates.unbind(dim=-1)
-            node = -rewards / dt / torch.where(rewards < 0, buy, sell)
-            idle = node - observation.previous_bess_pu[:, self.target, :, 0].sum(dim=-1) * env.base_kva
-            rewards = rewards + idle * torch.where(idle > 0, buy, sell) * dt
-            soc = before.bess_soc[:, self.target], observation.bess_soc[:, self.target]
+        if self.trainer:
+            rewards = self.trainer.reward(self, rewards, before, observation, terminated)
         rewards = rewards.tolist()
         terminated, result = terminated.tolist(), []
         for lane in ids:
             self.remaining[lane] -= 1
             ended = terminated[lane]
             truncated = not ended and self.remaining[lane] == 0
-            if self.shaped:
-                # Window ends are truncations of continuous operation: keep the bootstrapped potential.
-                after = 0.0 if ended else self.config.gamma * float(soc[1][lane])
-                rewards[lane] += self.energy_value * (after - float(soc[0][lane]))
             result.append((None if ended else states[lane], rewards[lane], ended, truncated))
         # Truncated lanes keep a valid next observation for bootstrapping until their next reset.
         env.deactivate([lane for lane in ids if not self.remaining[lane]])

@@ -137,11 +137,6 @@ configuração separada da conexão.
 
 ## Fluxo com BESS parado
 
-Execute `python -m tools.run_idle_bess`. Os parâmetros editáveis ficam no início
-do script. A configuração padrão roda 96 intervalos de 15 minutos do dia local
-2 de dezembro de 2023, escolhido pelo maior pico de demanda aparente convencional
-de 2023; isso não garante ser o pior dia de tensão da rede inteira.
-
 O BESS recebe P=Q=0, o PV segue o perfil e os EVSEs operam em ASAP. O script
 confere SoC constante e o balanço de potência, incluindo perdas de linhas e
 transformadores. Resultados e gráficos step ficam em `results/mv_lv_idle_bess_day/`.

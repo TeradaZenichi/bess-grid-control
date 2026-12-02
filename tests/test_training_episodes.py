@@ -74,7 +74,7 @@ class TrainingEpisodesTest(unittest.TestCase):
                 self.assertLess(result["replay_memory_bytes"], 64 * 1024**2)
                 output = Path(result["output_path"])
                 self.assertEqual(json.loads((output / "initialization.json").read_text()), result)
-                self.assertEqual(output.parts[-3:], (architecture, result["trial"], "seed_42"))
+                self.assertEqual(output.parts[-3:], (result["trial"], architecture, "seed_42"))
                 state = trainer.validator.reset(dict(enumerate(trainer.validation)), full=True)[0]
                 mask = state[-4:] if architecture == "mlp" else state["mask"]
                 self.assertEqual(int(mask.sum()), 1)

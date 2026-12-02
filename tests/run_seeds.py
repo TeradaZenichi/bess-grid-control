@@ -1,11 +1,11 @@
 """Train the current SAC config with several seeds in parallel (not a unit test).
 
 Run from the repository root:  python -m tests.run_seeds
-Results: results/controllers/<case>/sac/<mode>/<reward_term>/<architecture>/<RUN>/seed_<seed>
+Results: results/<case>/<objective>/sac/<RUN>/<architecture>/seed_<seed>
 """
 from concurrent.futures import ProcessPoolExecutor
 
-from controllers.sac.train import SACTrainer
+from controllers.sac import trainer as make_trainer
 
 
 RUN = "confirm_v1"
@@ -13,7 +13,7 @@ SEEDS = (42, 43, 44)
 
 
 def train_seed(seed):
-    trainer = SACTrainer()
+    trainer = make_trainer()
     trainer.config.seed = seed
     return trainer.train(trial=RUN)["score"]
 

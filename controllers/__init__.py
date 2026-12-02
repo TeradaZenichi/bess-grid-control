@@ -7,9 +7,11 @@ if CONTROLLER_TYPE == "rule_based":
     from .rule_based.controller import RuleBasedController as _SelectedController
 elif CONTROLLER_TYPE == "sac":
     from .sac.controller import SACController as _SelectedController
+elif CONTROLLER_TYPE == "mpc":
+    from .mpc.node_cost import NodeCostMPC as _SelectedController
 else:
     raise ValueError(
-        f"Unknown CONTROLLER_TYPE {CONTROLLER_TYPE!r}; expected 'rule_based' or 'sac'"
+        f"Unknown CONTROLLER_TYPE {CONTROLLER_TYPE!r}; expected 'rule_based', 'sac' or 'mpc'"
     )
 
 

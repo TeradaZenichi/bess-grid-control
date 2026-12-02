@@ -12,6 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDER = Path(__file__).parent
 
 
+def case_folder(case_path, root=None):
+    """results/<case>, with the case named after its data folder (data/switzerland/5bus -> switzerland_5bus)."""
+    case = Path(case_path).resolve().parent
+    case = case.relative_to(ROOT) if case.is_relative_to(ROOT) else case
+    name = "_".join(case.parts[1:]) if case.parts[:1] == ("data",) else case.name
+    return (Path(root) if root is not None else ROOT / "results") / name
+
+
 class Config(SimpleNamespace):
     """JSON values with shared controller settings and reproducible run paths."""
 
@@ -31,14 +39,11 @@ class Config(SimpleNamespace):
         return next(device for device in data["devices"]["bess"] if device["id"] == self.bess_id)
 
     def output_path(self, trial, root=None):
-        case = Path(self.case_path).parent
-        case = case.relative_to(ROOT) if case.is_relative_to(ROOT) else case
-        case_id = "_".join(case.parts[1:]) if case.parts[:1] == ("data",) else case.name
-        folder = Path(root) if root is not None else ROOT / "results/controllers"
-        folder = folder / case_id / self.controller_type / self.mode / self.reward_term
+        """results/<case>/<objective>/<controller>/<run>[/<architecture>]/seed_<seed>."""
+        folder = case_folder(self.case_path, root) / self.reward_term / self.controller_type / trial
         if self.controller_type == "sac":
             folder /= self.architecture
-        return folder / trial / f"seed_{self.seed}"
+        return folder / f"seed_{self.seed}"
 
 
 class BaseController(ABC):

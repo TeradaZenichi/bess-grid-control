@@ -1,0 +1,783 @@
+{
+  "scenario_note": "5bus_v2: 2 LV feeders per node of 150+150 m, houses spread over the segment ends, substation at 1.02 pu, 50 Hz; rooftop PV on 90% of the houses (3.0-12.0 kWp, single-phase up to 3.6 kVA); MV PV 600 kWp at bus_005; BESS and fast chargers on the transformer busbars; T4 125 kVA, 13 houses at bus_004 (demand scaled from 13).",
+  "bess": [
+    {
+      "id": "b1",
+      "bus": "bus_004_lv",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "e_cap_kwh": 100.0,
+      "p_charge_max_kw": 40.0,
+      "p_discharge_max_kw": 40.0,
+      "s_max_kva": 50.0,
+      "reactive_control": true,
+      "q_loss_rated_kw": 0.5,
+      "eta_charge": 0.95,
+      "eta_discharge": 0.95,
+      "soc_init_frac": 0.5,
+      "soc_min_frac": 0.1,
+      "soc_max_frac": 1.0,
+      "cyclic_soc": false
+    }
+  ],
+  "pv": [
+    {
+      "id": "pv1",
+      "bus": "bus_005",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "aggregate",
+      "p_max_kw": 600.0,
+      "s_max_kva": 600.0,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:pv1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0
+    },
+    {
+      "id": "roof_002_f1n1",
+      "bus": "bus_002_f1n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 31.784,
+      "s_max_kva": 31.784,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_002_f1n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_002_f1n1_a_kw",
+        "b": "pv.csv:roof_002_f1n1_b_kw",
+        "c": "pv.csv:roof_002_f1n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_002_f1n2",
+      "bus": "bus_002_f1n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 23.612,
+      "s_max_kva": 23.612,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_002_f1n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_002_f1n2_a_kw",
+        "b": "pv.csv:roof_002_f1n2_b_kw",
+        "c": "pv.csv:roof_002_f1n2_c_kw"
+      }
+    },
+    {
+      "id": "roof_002_f2n1",
+      "bus": "bus_002_f2n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 17.805,
+      "s_max_kva": 17.805,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_002_f2n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_002_f2n1_a_kw",
+        "b": "pv.csv:roof_002_f2n1_b_kw",
+        "c": "pv.csv:roof_002_f2n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_002_f2n2",
+      "bus": "bus_002_f2n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 30.075,
+      "s_max_kva": 30.075,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_002_f2n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_002_f2n2_a_kw",
+        "b": "pv.csv:roof_002_f2n2_b_kw",
+        "c": "pv.csv:roof_002_f2n2_c_kw"
+      }
+    },
+    {
+      "id": "roof_003_f1n1",
+      "bus": "bus_003_f1n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 29.793,
+      "s_max_kva": 29.793,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_003_f1n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_003_f1n1_a_kw",
+        "b": "pv.csv:roof_003_f1n1_b_kw",
+        "c": "pv.csv:roof_003_f1n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_003_f1n2",
+      "bus": "bus_003_f1n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 29.405,
+      "s_max_kva": 29.405,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_003_f1n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_003_f1n2_a_kw",
+        "b": "pv.csv:roof_003_f1n2_b_kw",
+        "c": "pv.csv:roof_003_f1n2_c_kw"
+      }
+    },
+    {
+      "id": "roof_003_f2n1",
+      "bus": "bus_003_f2n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 20.327,
+      "s_max_kva": 20.327,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_003_f2n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_003_f2n1_a_kw",
+        "b": "pv.csv:roof_003_f2n1_b_kw",
+        "c": "pv.csv:roof_003_f2n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_003_f2n2",
+      "bus": "bus_003_f2n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 18.765,
+      "s_max_kva": 18.765,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_003_f2n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_003_f2n2_a_kw",
+        "b": "pv.csv:roof_003_f2n2_b_kw",
+        "c": "pv.csv:roof_003_f2n2_c_kw"
+      }
+    },
+    {
+      "id": "roof_004_f1n1",
+      "bus": "bus_004_f1n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 23.303,
+      "s_max_kva": 23.303,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_004_f1n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_004_f1n1_a_kw",
+        "b": "pv.csv:roof_004_f1n1_b_kw",
+        "c": "pv.csv:roof_004_f1n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_004_f1n2",
+      "bus": "bus_004_f1n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 29.058,
+      "s_max_kva": 29.058,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_004_f1n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_004_f1n2_a_kw",
+        "b": "pv.csv:roof_004_f1n2_b_kw",
+        "c": "pv.csv:roof_004_f1n2_c_kw"
+      }
+    },
+    {
+      "id": "roof_004_f2n1",
+      "bus": "bus_004_f2n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 26.282,
+      "s_max_kva": 26.282,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_004_f2n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_004_f2n1_a_kw",
+        "b": "pv.csv:roof_004_f2n1_b_kw",
+        "c": "pv.csv:roof_004_f2n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_004_f2n2",
+      "bus": "bus_004_f2n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 18.406,
+      "s_max_kva": 18.406,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_004_f2n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_004_f2n2_a_kw",
+        "b": "pv.csv:roof_004_f2n2_b_kw",
+        "c": "pv.csv:roof_004_f2n2_c_kw"
+      }
+    },
+    {
+      "id": "roof_005_f1n1",
+      "bus": "bus_005_f1n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 32.923,
+      "s_max_kva": 32.923,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_005_f1n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_005_f1n1_a_kw",
+        "b": "pv.csv:roof_005_f1n1_b_kw",
+        "c": "pv.csv:roof_005_f1n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_005_f1n2",
+      "bus": "bus_005_f1n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 30.633,
+      "s_max_kva": 30.633,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_005_f1n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_005_f1n2_a_kw",
+        "b": "pv.csv:roof_005_f1n2_b_kw",
+        "c": "pv.csv:roof_005_f1n2_c_kw"
+      }
+    },
+    {
+      "id": "roof_005_f2n1",
+      "bus": "bus_005_f2n1",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 27.359,
+      "s_max_kva": 27.359,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_005_f2n1_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_005_f2n1_a_kw",
+        "b": "pv.csv:roof_005_f2n1_b_kw",
+        "c": "pv.csv:roof_005_f2n1_c_kw"
+      }
+    },
+    {
+      "id": "roof_005_f2n2",
+      "bus": "bus_005_f2n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "connection": "wye",
+      "dispatch_mode": "per_phase",
+      "p_max_kw": 25.616,
+      "s_max_kva": 25.616,
+      "q_loss_rated_kw": 0.0,
+      "night_var": false,
+      "profile": "pv.csv:roof_005_f2n2_kw",
+      "control": "fixed_pf",
+      "curtailable": false,
+      "power_factor": 1.0,
+      "phase_profiles": {
+        "a": "pv.csv:roof_005_f2n2_a_kw",
+        "b": "pv.csv:roof_005_f2n2_b_kw",
+        "c": "pv.csv:roof_005_f2n2_c_kw"
+      }
+    }
+  ],
+  "evse": [
+    {
+      "id": "e137",
+      "bus": "bus_002_f1n1",
+      "phases": [
+        "a"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e142",
+      "bus": "bus_002_f1n2",
+      "phases": [
+        "b"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e144",
+      "bus": "bus_002_f2n1",
+      "phases": [
+        "c"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e160",
+      "bus": "bus_003_f1n1",
+      "phases": [
+        "a"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e167",
+      "bus": "bus_003_f1n2",
+      "phases": [
+        "b"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e172",
+      "bus": "bus_003_f2n1",
+      "phases": [
+        "c"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e183",
+      "bus": "bus_003_f2n2",
+      "phases": [
+        "a"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e185",
+      "bus": "bus_003_f1n1",
+      "phases": [
+        "b"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e197",
+      "bus": "bus_004_f1n1",
+      "phases": [
+        "c"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e209",
+      "bus": "bus_004_f1n2",
+      "phases": [
+        "a"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e215",
+      "bus": "bus_004_f2n1",
+      "phases": [
+        "b"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e216",
+      "bus": "bus_004_f2n2",
+      "phases": [
+        "c"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e218",
+      "bus": "bus_004_f1n1",
+      "phases": [
+        "a"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e222",
+      "bus": "bus_005_f1n1",
+      "phases": [
+        "b"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e227",
+      "bus": "bus_005_f1n2",
+      "phases": [
+        "c"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e235",
+      "bus": "bus_005_f2n1",
+      "phases": [
+        "a"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e236",
+      "bus": "bus_005_f2n2",
+      "phases": [
+        "b"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e238",
+      "bus": "bus_005_f1n1",
+      "phases": [
+        "c"
+      ],
+      "p_max_kw": 7.0,
+      "power_factor": 0.95,
+      "s_max_kva": 7.3684,
+      "standby_loss_kw": 0.0074,
+      "loss_linear_kw": 0.0147,
+      "loss_quadratic_kw": 0.0589,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e054",
+      "bus": "bus_002_f2n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "p_max_kw": 22.0,
+      "power_factor": 0.98,
+      "s_max_kva": 22.449,
+      "standby_loss_kw": 0.0224,
+      "loss_linear_kw": 0.0449,
+      "loss_quadratic_kw": 0.1796,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e059",
+      "bus": "bus_003_f1n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "p_max_kw": 22.0,
+      "power_factor": 0.98,
+      "s_max_kva": 22.449,
+      "standby_loss_kw": 0.0224,
+      "loss_linear_kw": 0.0449,
+      "loss_quadratic_kw": 0.1796,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e062",
+      "bus": "bus_004_f1n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "p_max_kw": 22.0,
+      "power_factor": 0.98,
+      "s_max_kva": 22.449,
+      "standby_loss_kw": 0.0224,
+      "loss_linear_kw": 0.0449,
+      "loss_quadratic_kw": 0.1796,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e065",
+      "bus": "bus_005_f1n2",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "p_max_kw": 22.0,
+      "power_factor": 0.98,
+      "s_max_kva": 22.449,
+      "standby_loss_kw": 0.0224,
+      "loss_linear_kw": 0.0449,
+      "loss_quadratic_kw": 0.1796,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e001",
+      "bus": "bus_002_lv",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "p_max_kw": 50.0,
+      "power_factor": 0.99,
+      "s_max_kva": 50.5051,
+      "standby_loss_kw": 0.0505,
+      "loss_linear_kw": 0.101,
+      "loss_quadratic_kw": 0.404,
+      "control_mode": "asap"
+    },
+    {
+      "id": "e002",
+      "bus": "bus_002_lv",
+      "phases": [
+        "a",
+        "b",
+        "c"
+      ],
+      "p_max_kw": 50.0,
+      "power_factor": 0.99,
+      "s_max_kva": 50.5051,
+      "standby_loss_kw": 0.0505,
+      "loss_linear_kw": 0.101,
+      "loss_quadratic_kw": 0.404,
+      "control_mode": "asap"
+    }
+  ]
+}

@@ -4,8 +4,7 @@ Optuna: start the first terminal, wait for the training bar, then start the othe
 """
 import optuna
 
-from controllers.sac import Config
-from controllers.sac.train import SACTrainer
+from controllers.sac import Config, trainer
 
 
 STUDY = "sac_v1"  # new name whenever the search space in SACTrainer.hpo changes
@@ -15,15 +14,15 @@ HOURS = 10
 
 def main():
     if not OPTUNA:
-        return SACTrainer().train()
+        return trainer().train()
     config = Config()
-    folder = config.output_path(STUDY).parents[2] / "optuna"  # .../<case>/sac/<mode>/<reward_term>/optuna
+    folder = config.output_path(STUDY).parents[2] / "optuna"  # results/<case>/<objective>/sac/optuna
     folder.mkdir(parents=True, exist_ok=True)
     study = optuna.create_study(
         study_name=STUDY, storage=f"sqlite:///{(folder / f'{STUDY}.db').as_posix()}", load_if_exists=True,
         direction="maximize", sampler=optuna.samplers.TPESampler(constant_liar=True),
         pruner=optuna.pruners.HyperbandPruner(min_resource=15, max_resource=config.num_training_episodes))
-    study.optimize(lambda trial: SACTrainer().hpo(trial), timeout=HOURS * 3600)
+    study.optimize(lambda trial: trainer().hpo(trial), timeout=HOURS * 3600)
     return study
 
 

@@ -1,6 +1,6 @@
 # BESS Grid Control
 
-Historical research plan. For current implementation and measurements, see [SAC progress](sac-progress.md).
+Historical research plan. For current results, see [experiments/](../experiments/).
 
 **Reinforcement Learning for Three-Phase Battery Energy Storage Systems in Active Distribution Networks**
 
@@ -45,9 +45,7 @@ python -m venv .venv
 ```
 
 [bess-edge-controller](https://github.com/ray-aguiar/bess-edge-controller) is an
-implementation reference, not a dependency. See the
-[repository analysis](repository-analysis.md) for reusable patterns,
-three-phase adaptation requirements and the simulator contract.
+implementation reference, not a dependency.
 
 Run one day of the realistic five-bus scenario with a 100 kWh / 40 kW BESS at
 `bus_004_lv`, ASAP EVSEs and a fixed 200 kW PV at `bus_005` with:
@@ -58,9 +56,7 @@ Run one day of the realistic five-bus scenario with a 100 kWh / 40 kW BESS at
 
 Conventional loads and EVSEs are on 220 V phase-neutral LV buses behind four
 distribution transformers. The BESS shares bus 004's LV aggregator; PV connects
-at 11 kV on bus 005, outside that aggregator. To evaluate this network
-with BESS P=Q=0, run `python -m tools.run_idle_bess`; outputs are saved in
-`results/mv_lv_idle_bess_day/`.
+at 11 kV on bus 005, outside that aggregator.
 
 Configure `EPISODE_STEPS`, `START_STEP`, `SEED` and `OUTPUT` at the top of
 `main.py`. Its loop contains only environment iteration and the controller call;

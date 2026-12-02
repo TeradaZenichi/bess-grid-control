@@ -38,15 +38,15 @@ class ControllerConfigTest(unittest.TestCase):
 
     def test_output_distinguishes_controller_objective_architecture_trial_and_seed(self):
         config = Config.controller("sac")
-        expected = ROOT / "results/controllers/switzerland_5bus/sac/economic/node_cost/mlp/trial_003/seed_42"
+        expected = ROOT / "results/switzerland_5bus/node_cost/sac/trial_003/mlp/seed_42"
         self.assertEqual(config.output_path("trial_003"), expected)
-        for settings in ({"mode": "voltage"}, {"reward_term": "feeder_cost"},
+        for settings in ({"reward_term": "feeder_cost"},
                          {"architecture": "gru"}, {"seed": 17}, {"case_path": "data/other/config.json"}):
             self.assertNotEqual(Config.controller("sac", settings).output_path("trial_003"), expected)
         self.assertNotEqual(config.output_path("trial_004"), expected)
         rule = Config.controller("rule_based")
         self.assertEqual(rule.output_path("simulation", root="custom"),
-                         Path("custom/switzerland_5bus/rule_based/economic/node_cost/simulation/seed_42"))
+                         Path("custom/switzerland_5bus/node_cost/rule_based/simulation/seed_42"))
 
 
 if __name__ == "__main__":

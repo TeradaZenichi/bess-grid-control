@@ -1,0 +1,4 @@
+seed,best_episode,score,adjusted_cost,validation_share_pct,elapsed_minutes
+seed_42,31,-1.4517229585368399,11706.69,96.56,31.2
+seed_43,35,-1.4518076144712417,11707.38,96.0,31.2
+seed_44,30,-1.4517643641184528,11707.03,96.29,31.3

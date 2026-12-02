@@ -1,0 +1,7 @@
+{
+  "horizon_hours": 24,
+  "forecast": "similar_days",
+  "forecast_days": 6,
+  "history_days": 28,
+  "terminal_price": 0.17
+}

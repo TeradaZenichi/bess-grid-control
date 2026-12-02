@@ -26,3 +26,11 @@ class Config(ControllerConfig):
     @property
     def flatten(self):
         return self.network.flatten
+
+
+def trainer(settings=None):
+    """SAC trainer of the configured reward term: its specialist, or the generic trainer."""
+    from .node_cost import NodeCostSAC
+    from .train import SACTrainer
+    config = Config(settings)
+    return {"node_cost": NodeCostSAC}.get(config.reward_term, SACTrainer)(config)

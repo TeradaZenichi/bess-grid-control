@@ -32,6 +32,10 @@ def terminal_settlement(bess, soc, buy_price, sell_price):
 
 
 class SACTrainer:
+    """SAC on the batched Torch environment; specialists define the objective through the hooks below."""
+
+    ACTION_MODE = None  # None keeps config.action_mode
+
     def __init__(self, config=None):
         self.config = config if config is not None else Config()
         self.device = torch.device(self.config.device)
@@ -63,6 +67,24 @@ class SACTrainer:
     def alpha(self):
         return self.log_alpha.exp()
 
+    def scopes(self):
+        """Reward scopes of the Torch environment."""
+        config = self.config
+        return {config.bess_id: {"devices": {"bess": [config.bess_id]}, "buses": [self.bess["bus"]],
+                                 "weights": {config.reward_term: 1.0}}}
+
+    def initial_soc(self, lanes):
+        """SoC of each training lane at reset; lanes left out keep the case value."""
+        return {}
+
+    def reward(self, collector, rewards, before, after, ended):
+        """Training reward of one step from the environment reward (one value per lane)."""
+        return rewards
+
+    def settlement(self, soc, buy, sell):
+        """Cost added at the end of a validation window."""
+        return 0.0
+
     def train(self, *, trial=None):
         """Train on chronological blocks and score the actor on held-out windows."""
         config = self.config
@@ -71,21 +93,11 @@ class SACTrainer:
         output = config.output_path(trial)
         output.mkdir(parents=True, exist_ok=False)
         torch.manual_seed(config.seed)
-
-        self.bess = next(item.config for item in self.case.bess if item.id == config.bess_id)
-        self.scaling = ObservationScaling.from_case(self.case, self.bess["bus"])
-        config.dt_h = self.case.dt_h
-        self.actions = bess_actions(self.bess, self.scaling.s_base_kva, config)
-        action_size = self.actions.action_space.shape[0]
-        input_size = config.history_steps * (len(FEATURE_NAMES) + 1) if config.flatten else len(FEATURE_NAMES)
-        self.architecture(input_size, action_size)
-
-        scopes = {config.bess_id: {"devices": {"bess": [config.bess_id]}, "buses": [self.bess["bus"]],
-                                   "weights": {config.reward_term: 1.0}}}
+        input_size, action_size, scopes = self.prepare()
         if config.learning_starts < config.batch_size + min(config.num_envs, len(self.episodes)) * (config.nsteps - 1):
             raise ValueError("learning_starts must cover one batch plus each lane's pending n-step transitions")
         queues = self.episode_queues(max(1, min(config.num_envs, len(self.episodes), config.num_training_episodes)))
-        self.collector = TorchCollector(self, len(queues), scopes, shaped=config.reward_term == "node_cost")
+        self.collector = TorchCollector(self, len(queues), scopes, training=True)
         self.validator = TorchCollector(self, len(self.validation), scopes)
         self.replay = TorchReplayPool(config, len(FEATURE_NAMES), action_size, len(queues), device=self.device)
 
@@ -127,6 +139,19 @@ class SACTrainer:
                   "trial": trial, "output_path": str(output), "checkpoint": str(self.checkpoint) if self.best else None}
         (output / "initialization.json").write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
         return result
+
+    def prepare(self):
+        """Build the BESS action map and fresh networks; return input size, action size and reward scopes."""
+        config = self.config
+        self.bess = next(item.config for item in self.case.bess if item.id == config.bess_id)
+        self.scaling = ObservationScaling.from_case(self.case, self.bess["bus"])
+        config.dt_h = self.case.dt_h
+        config.action_mode = self.ACTION_MODE or config.action_mode
+        self.actions = bess_actions(self.bess, self.scaling.s_base_kva, config)
+        action_size = self.actions.action_space.shape[0]
+        input_size = config.history_steps * (len(FEATURE_NAMES) + 1) if config.flatten else len(FEATURE_NAMES)
+        self.architecture(input_size, action_size)
+        return input_size, action_size, self.scopes()
 
     def episode_queues(self, count):
         """Repeat the training year up to the budget and deal its windows to the lanes in turn."""
@@ -255,14 +280,13 @@ class SACTrainer:
         for lane, window in enumerate(self.validation):
             row = {"month": window["month"], "steps": steps[lane], "reward_sum": reward_sums[lane],
                    "mean_reward": reward_sums[lane] / steps[lane]}
-            if self.config.reward_term in ("node_cost", "feeder_cost"):
-                buy, sell = self.case.prices[window["start_step"] + steps[lane] - 1]
-                settlement = float(terminal_settlement(self.bess, soc[lane], buy, sell))
-                row.update(raw_cost=-reward_sums[lane], terminal_energy_cost=settlement,
-                           adjusted_cost=settlement - reward_sums[lane],
-                           soc_initial=self.bess["soc_init_frac"], soc_final=soc[lane])
+            buy, sell = self.case.prices[window["start_step"] + steps[lane] - 1]
+            settlement = float(self.settlement(soc[lane], buy, sell))
+            row.update(raw_cost=-reward_sums[lane], terminal_energy_cost=settlement,
+                       adjusted_cost=settlement - reward_sums[lane],
+                       soc_initial=self.bess["soc_init_frac"], soc_final=soc[lane])
             monthly.append(row)
-        score = sum(row["reward_sum"] - row.get("terminal_energy_cost", 0.0) for row in monthly) / sum(steps)
+        score = sum(row["reward_sum"] - row["terminal_energy_cost"] for row in monthly) / sum(steps)
         return {"score": score, "monthly": monthly}
 
     def _validate(self, output, actor, critic, episode, training_steps):
@@ -298,4 +322,5 @@ class SACTrainer:
 
 
 if __name__ == "__main__":
-    SACTrainer().train()
+    from . import trainer
+    trainer().train()
