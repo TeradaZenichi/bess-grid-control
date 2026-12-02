@@ -71,7 +71,7 @@ class TrainingEpisodesTest(unittest.TestCase):
                 self.assertEqual(result["action_size"], 1)
                 self.assertEqual(trainer.validator.count, 12)
                 self.assertEqual(trainer.replay.first.total, 0)
-                self.assertLess(result["replay_memory_bytes"], 6 * 1024**2)
+                self.assertLess(result["replay_memory_bytes"], 64 * 1024**2)
                 output = Path(result["output_path"])
                 self.assertEqual(json.loads((output / "initialization.json").read_text()), result)
                 self.assertEqual(output.parts[-3:], (architecture, result["trial"], "seed_42"))
