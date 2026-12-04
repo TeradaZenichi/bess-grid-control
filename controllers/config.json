@@ -7,7 +7,7 @@
   "extra_features": ["grid", "branches"],
   "observation_timezone": "Europe/Zurich",
   "seed": 42,
-  "case_path": "data/switzerland/5bus/config.json",
+  "case_path": "data/switzerland/5bus_v2/config.json",
   "reward_term": "node_cost",
   "degradation": {"cycle_cost": 0.025, "calendar_cost": 0.00089, "calendar_soc": 0.5},
   "evaluation": {

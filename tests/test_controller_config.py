@@ -9,7 +9,7 @@ from controllers.sac import Config as SACConfig
 class ControllerConfigTest(unittest.TestCase):
     def test_controller_defaults_and_trial_overrides_are_independent(self):
         mpc = Config.controller("mpc")
-        self.assertEqual(mpc.case_path, str(ROOT / "data/switzerland/5bus/config.json"))
+        self.assertEqual(mpc.case_path, str(ROOT / "data/switzerland/5bus_v2/config.json"))
         config = SACConfig(
             {"architecture": "gru", "reward_term": "feeder_cost", "seed": 17,
              "actor_lr": 0.001, "extra_features": ["branches"]}, {"history_steps": 4})
@@ -38,7 +38,7 @@ class ControllerConfigTest(unittest.TestCase):
 
     def test_output_distinguishes_controller_objective_architecture_trial_and_seed(self):
         config = Config.controller("sac")
-        expected = ROOT / "results/switzerland_5bus/node_cost/sac/trial_003/mlp/seed_42"
+        expected = ROOT / "results/switzerland_5bus_v2/node_cost/sac/trial_003/mlp/seed_42"
         self.assertEqual(config.output_path("trial_003"), expected)
         for settings in ({"reward_term": "feeder_cost"},
                          {"architecture": "gru"}, {"seed": 17}, {"case_path": "data/other/config.json"}):
@@ -46,7 +46,7 @@ class ControllerConfigTest(unittest.TestCase):
         self.assertNotEqual(config.output_path("trial_004"), expected)
         mpc = Config.controller("mpc")
         self.assertEqual(mpc.output_path("simulation", root="custom"),
-                         Path("custom/switzerland_5bus/node_cost/mpc/simulation/seed_42"))
+                         Path("custom/switzerland_5bus_v2/node_cost/mpc/simulation/seed_42"))
 
 
 if __name__ == "__main__":

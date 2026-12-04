@@ -14,7 +14,7 @@ from controllers.mpc.replay import node_load, run
 from controllers.sac import Config
 
 
-TERMINAL_PRICES = (0.13, 0.14, 0.15, 0.16, 0.17)
+TERMINAL_PRICES = (0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22)  # ewz: low 0.151-0.174, high 0.259-0.279
 
 
 def total(windows, *args, **kwargs):
@@ -28,7 +28,7 @@ if __name__ == "__main__":
     settings = vars(ControllerConfig.controller("mpc"))
     episodes, validation = split_episodes(case)
     load, prices, dt = node_load(case, bess), np.asarray(case.prices), case.dt_h
-    weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(config.observation_timezone).weekday.to_numpy()
+    weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(config.observation_timezone).day_of_week.to_numpy()
     horizon = settings["horizon_hours"] * round(24 / dt) // 24
 
     # 1. Forecast error on the training windows (24 h ahead, every hour).
