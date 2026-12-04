@@ -113,7 +113,7 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, check
         }
         metadata = {
             "controller_type": config.controller_type,
-            "policy_status": "trained" if checkpoint is not None else "untrained" if CONTROLLER_TYPE == "sac" else "rule_based",
+            "policy_status": "trained" if checkpoint is not None else "untrained" if CONTROLLER_TYPE == "sac" else CONTROLLER_TYPE,
             "config": vars(config), "start_step": start, "start": results["timestamps"].iloc[0].isoformat(),
             "end_exclusive": (results["timestamps"].iloc[-1] + pd.Timedelta(hours=env.dt)).isoformat(),
             "reset_each_year": True, "devices": env.data["devices"],

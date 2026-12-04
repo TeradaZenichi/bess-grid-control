@@ -47,25 +47,9 @@ python -m venv .venv
 [bess-edge-controller](https://github.com/ray-aguiar/bess-edge-controller) is an
 implementation reference, not a dependency.
 
-Run one day of the realistic five-bus scenario with a 100 kWh / 40 kW BESS at
-`bus_004_lv`, ASAP EVSEs and a fixed 200 kW PV at `bus_005` with:
-
-```powershell
-.\.venv\Scripts\python.exe main.py
-```
-
-Conventional loads and EVSEs are on 220 V phase-neutral LV buses behind four
-distribution transformers. The BESS shares bus 004's LV aggregator; PV connects
-at 11 kV on bus 005, outside that aggregator.
-
-Configure `EPISODE_STEPS`, `START_STEP`, `SEED` and `OUTPUT` at the top of
-`main.py`. Its loop contains only environment iteration and the controller call;
-reporting and impact analysis live in `tools/`. Results are written to
-`results/5bus_realistic_ev_pv/`.
-
-Time-series plots use post-step curves. Dispatched BESS active/reactive power
-uses bars aligned with each dispatch interval. Boxplots and aggregate comparisons
-retain their own chart types.
+Training, the test year and the OpenDSS cross-check are described in
+[controllers.md](controllers.md); the paper case is
+[5bus_v2](../data/switzerland/5bus_v2/SOURCES.md).
 
 Only active inputs remain visible in `data/EV/` and `data/switzerland/`.
 Generators and metadata are grouped in `data/EV/support/`; other datasets and

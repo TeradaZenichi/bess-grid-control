@@ -96,8 +96,7 @@ its hash paths are relative to `data/EV/`.
 `../../switzerland/5bus/config.json` is the EV integration
 scenario. It places 24 diversified ASAP EVSEs across the feeder: 18 slow AC,
 four 22 kW AC and two fast DC chargers. Their feeder buses and phases are
-explicit synthetic choices; they do not come from GridCharge. `main.py` runs one
-day of this scenario.
+explicit synthetic choices; they do not come from GridCharge.
 
 The environment reads this session table directly. It processes exact events
 inside each 15-minute interval and sends the energy-equivalent average load to

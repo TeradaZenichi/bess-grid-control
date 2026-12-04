@@ -1,0 +1,314 @@
+{
+    "bus_002": {
+        "a": [
+            {
+                "meter_id": 184357,
+                "max_power": 1.8814394910904455,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 168639,
+                "max_power": 1.7036236043401214,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 173620,
+                "max_power": 4.248378026623095,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 109921,
+                "max_power": 2.106297591188425,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 177044,
+                "max_power": 10.129704552295319,
+                "consumption_type": "medium"
+            }
+        ],
+        "b": [
+            {
+                "meter_id": 196647,
+                "max_power": 3.729407452992574,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 144852,
+                "max_power": 1.7374872427946788,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 121918,
+                "max_power": 13.898926931111859,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 176343,
+                "max_power": 23.242415960974114,
+                "consumption_type": "high"
+            }
+        ],
+        "c": [
+            {
+                "meter_id": 109537,
+                "max_power": 1.2152840752088907,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 164527,
+                "max_power": 4.693379992108225,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 144489,
+                "max_power": 4.279018246372008,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 109387,
+                "max_power": 7.449646010687965,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 152243,
+                "max_power": 17.137629633750954,
+                "consumption_type": "high"
+            }
+        ]
+    },
+    "bus_003": {
+        "a": [
+            {
+                "meter_id": 145139,
+                "max_power": 3.9658682089388386,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 109685,
+                "max_power": 3.5197608183587232,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 145965,
+                "max_power": 12.991251286200828,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 125381,
+                "max_power": 15.148949167602323,
+                "consumption_type": "high"
+            }
+        ],
+        "b": [
+            {
+                "meter_id": 117690,
+                "max_power": 7.319081886064188,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 155026,
+                "max_power": 10.181650368527142,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 129958,
+                "max_power": 9.977889684977939,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 181950,
+                "max_power": 22.282433281832617,
+                "consumption_type": "high"
+            }
+        ],
+        "c": [
+            {
+                "meter_id": 153446,
+                "max_power": 4.709629034100669,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 107138,
+                "max_power": 7.315556248170675,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 187283,
+                "max_power": 6.659039932407445,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 162937,
+                "max_power": 10.827246406153199,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 180931,
+                "max_power": 6.843379874284797,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 184857,
+                "max_power": 19.711332288904607,
+                "consumption_type": "high"
+            }
+        ]
+    },
+    "bus_004": {
+        "a": [
+            {
+                "meter_id": 190217,
+                "max_power": 4.668490290190409,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 153771,
+                "max_power": 7.18142873249988,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 189229,
+                "max_power": 23.661274307382428,
+                "consumption_type": "high"
+            },
+            {
+                "meter_id": 134685,
+                "max_power": 22.307519363712537,
+                "consumption_type": "high"
+            }
+        ],
+        "b": [
+            {
+                "meter_id": 142753,
+                "max_power": 4.674401967094173,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 138439,
+                "max_power": 13.646902510937748,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 104954,
+                "max_power": 22.970435531834646,
+                "consumption_type": "high"
+            },
+            {
+                "meter_id": 174426,
+                "max_power": 23.652217128437364,
+                "consumption_type": "high"
+            },
+            {
+                "meter_id": 174000,
+                "max_power": 15.714868066233969,
+                "consumption_type": "high"
+            }
+        ],
+        "c": [
+            {
+                "meter_id": 195650,
+                "max_power": 3.502136022941856,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 116320,
+                "max_power": 17.77865290298928,
+                "consumption_type": "high"
+            },
+            {
+                "meter_id": 166974,
+                "max_power": 17.99437895637457,
+                "consumption_type": "high"
+            },
+            {
+                "meter_id": 149374,
+                "max_power": 20.270420840302968,
+                "consumption_type": "high"
+            }
+        ]
+    },
+    "bus_005": {
+        "a": [
+            {
+                "meter_id": 180231,
+                "max_power": 2.2509690250030676,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 162451,
+                "max_power": 5.325519216065894,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 183060,
+                "max_power": 19.2729877128295,
+                "consumption_type": "high"
+            }
+        ],
+        "b": [
+            {
+                "meter_id": 144822,
+                "max_power": 1.9516255985184703,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 144614,
+                "max_power": 4.059854584414594,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 165717,
+                "max_power": 5.1447447679006695,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 176703,
+                "max_power": 9.967018417953405,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 110247,
+                "max_power": 17.575625049095237,
+                "consumption_type": "high"
+            },
+            {
+                "meter_id": 133127,
+                "max_power": 15.031811092933117,
+                "consumption_type": "high"
+            },
+            {
+                "meter_id": 181950,
+                "max_power": 20.758730840369665,
+                "consumption_type": "high"
+            }
+        ],
+        "c": [
+            {
+                "meter_id": 168804,
+                "max_power": 3.332953640604232,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 140251,
+                "max_power": 1.6945265447016102,
+                "consumption_type": "low"
+            },
+            {
+                "meter_id": 182192,
+                "max_power": 9.683125344265761,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 191096,
+                "max_power": 6.276903228924777,
+                "consumption_type": "medium"
+            },
+            {
+                "meter_id": 116733,
+                "max_power": 18.81067747815819,
+                "consumption_type": "high"
+            }
+        ]
+    }
+}

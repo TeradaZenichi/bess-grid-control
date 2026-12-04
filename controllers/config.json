@@ -1,5 +1,5 @@
 {
-  "controller_type": "rule_based",
+  "controller_type": "mpc",
   "architecture": "mlp",
   "mode": "economic",
   "bess_id": "b1",
@@ -9,6 +9,7 @@
   "seed": 42,
   "case_path": "data/switzerland/5bus/config.json",
   "reward_term": "node_cost",
+  "degradation": {"cycle_cost": 0.025, "calendar_cost": 0.00089, "calendar_soc": 0.5},
   "evaluation": {
     "checkpoint": null,
     "output_root": "results/evaluations",

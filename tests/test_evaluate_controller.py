@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from controllers.base import Config
-from controllers.rule_based.controller import RuleBasedController
+from controllers.mpc.node_cost import NodeCostMPC
 from tools.evaluate_controller import evaluate, year_windows
 
 
@@ -23,7 +23,7 @@ class ControllerEvaluationTest(unittest.TestCase):
 
     def test_evaluation_calls_controller_and_saves_separate_period_results(self):
         with TemporaryDirectory() as directory:
-            with patch.object(RuleBasedController, "act", autospec=True, side_effect=RuleBasedController.act) as act:
+            with patch.object(NodeCostMPC, "act", autospec=True, side_effect=NodeCostMPC.act) as act:
                 frame = evaluate({"output_root": directory, "step_limit": 4})
                 self.assertEqual(act.call_count, 8)
             self.assertEqual(frame.group.tolist(), ["train_eval", "test"])
@@ -40,7 +40,7 @@ class ControllerEvaluationTest(unittest.TestCase):
                 nodes = pd.read_csv(folder / "node_costs.csv.gz")
                 branches = pd.read_csv(folder / "branches.csv.gz")
                 self.assertTrue(metadata["reset_each_year"])
-                self.assertEqual(metadata["policy_status"], "rule_based")
+                self.assertEqual(metadata["policy_status"], "mpc")
                 self.assertEqual(len(buses), 4)
                 pd.testing.assert_series_equal(buses.timestamp, devices.timestamp)
                 pd.testing.assert_series_equal(buses.timestamp, nodes.timestamp)

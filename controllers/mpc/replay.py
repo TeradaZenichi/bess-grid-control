@@ -42,9 +42,9 @@ def node_load(case, bess):
 
 
 def run(load, prices, weekdays, start, steps, bess, dt, settings, *, perfect=False, idle=False):
-    """Replay the MPC on one window and return the node cost plus the terminal SoC settlement."""
+    """Replay the MPC on one window; return node cost, degradation cost and terminal SoC settlement."""
     day, horizon = round(24 / dt), settings["horizon_hours"] * round(24 / dt) // 24
-    energy, cost = bess["soc_init_frac"] * bess["e_cap_kwh"], 0.0
+    energy, cost, wear = bess["soc_init_frac"] * bess["e_cap_kwh"], 0.0, settings["degradation"]
     for t in range(start, start + steps):
         window = slice(t, min(t + horizon, len(load)))
         if perfect:
@@ -54,9 +54,11 @@ def run(load, prices, weekdays, start, steps, bess, dt, settings, *, perfect=Fal
             loads = np.concatenate(([load[t]], forecast(history, weekdays[t + 1:window.stop], settings["forecast"],
                                                         day=day, days=settings["forecast_days"])))
         power = 0.0 if idle else plan(loads, prices[window, 0], prices[window, 1], energy, bess, dt,
-                                      settings["terminal_price"])[0]
+                                      settings["terminal_price"], wear)[0]
         node = load[t] + power
-        cost += node * prices[t, 0 if node > 0 else 1] * dt
-        energy += (bess["eta_charge"] * power if power > 0 else power / bess["eta_discharge"]) * dt
+        cell = (bess["eta_charge"] * power if power > 0 else power / bess["eta_discharge"]) * dt
+        energy += cell
+        cost += (node * prices[t, 0 if node > 0 else 1] * dt + wear["cycle_cost"] / 2 * abs(cell)
+                 + wear["calendar_cost"] * dt * max(energy - wear["calendar_soc"] * bess["e_cap_kwh"], 0.0))
     buy, sell = prices[start + steps - 1]
     return cost + terminal_settlement(bess, energy / bess["e_cap_kwh"], buy, sell)

@@ -23,9 +23,11 @@ class NodeCostSAC(SACTrainer):
 
     def reward(self, collector, rewards, before, after, ended):
         env, target = collector.env, collector.target
-        # r = -C(L + p) gives the node import P = L + p; add back C(L), the idle-battery cost.
-        dt, (buy, sell) = env.case.dt_h, before.rates.unbind(dim=-1)
-        node = -rewards / dt / torch.where(rewards < 0, buy, sell)
+        # The node cost term -C(L + p) gives the node import P = L + p; add back C(L), the idle-battery
+        # cost. Degradation terms stay in the reward as they are (both are zero for an idle battery at
+        # or below the calendar SoC).
+        dt, (buy, sell), cost = env.case.dt_h, before.rates.unbind(dim=-1), collector.terms["node_cost"]
+        node = -cost / dt / torch.where(cost < 0, buy, sell)
         idle = node - after.previous_bess_pu[:, target, :, 0].sum(dim=-1) * env.base_kva
         rewards = rewards + idle * torch.where(idle > 0, buy, sell) * dt
         # Window ends are truncations of continuous operation, so the potential is kept there.

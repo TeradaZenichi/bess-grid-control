@@ -1,10 +1,10 @@
 # Archived inputs
 
-- `gridcharge-data/`: source downloads and auditing pipeline for EV regeneration.
-- `office-parking/`: alternative office-parking dataset, original README and ZIPs.
-- `switzerland/`: alternative networks, PV profiles, tariffs and five-bus snapshots.
-- `EV/`: historical scenario generators.
+- `gridcharge-data/` (not versioned): source downloads and auditing pipeline used by
+  `../EV/support/` to regenerate the EV sessions.
+- `switzerland/pv/pv_generation_Switzerland.csv`: normalized solar shape of
+  `../switzerland/5bus/pv.csv` (`python -m tools.build_pv_profile`).
+- `switzerland/123bus/`: IEEE 123-bus network, candidate for multi-node cases.
 
-The active scenario is `../switzerland/5bus/config.json`.
-`switzerland/5bus/config_loads_only.json` is the executable baseline used by
-`tools/ev_impact.py`; other historical snapshots are not part of the active workflow.
+Other historical datasets were removed; they remain in the git history (tag
+`exp-5bus-node-cost-v1`).

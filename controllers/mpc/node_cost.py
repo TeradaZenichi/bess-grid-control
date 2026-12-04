@@ -11,13 +11,23 @@ from ..base import BaseController, Config
 from .forecast import forecast
 
 
-def plan(load, buy, sell, energy, bess, dt, terminal_price):
-    """BESS power in kW (+ charge) for each step, given node load (kW) and prices over the horizon."""
+def plan(load, buy, sell, energy, bess, dt, terminal_price, wear):
+    """BESS power in kW (+ charge) for each step, given node load (kW) and prices over the horizon.
+
+    wear: degradation costs as in controllers.base.wear_terms (cycle wear on cell throughput,
+    calendar wear on the stored energy above calendar_soc).
+    """
     n, eye = len(load), np.eye(len(load))
-    charge, discharge, imported, exported, stored = (slice(k * n, (k + 1) * n) for k in range(5))
-    cost = np.concatenate((np.zeros(2 * n), buy * dt, -sell * dt, np.zeros(n)))
-    cost[-1] -= terminal_price  # value of the energy left at the end of the horizon
-    equality, rhs = np.zeros((2 * n, 5 * n)), np.zeros(2 * n)
+    charge, discharge, imported, exported, stored, excess = (slice(k * n, (k + 1) * n) for k in range(6))
+    cycle = wear["cycle_cost"] / 2 * dt
+    cost = np.concatenate((np.full(n, cycle * bess["eta_charge"]), np.full(n, cycle / bess["eta_discharge"]),
+                           buy * dt, -sell * dt, np.zeros(n), np.full(n, wear["calendar_cost"] * dt)))
+    cost[stored.stop - 1] -= terminal_price  # value of the energy left at the end of the horizon
+    capacity = bess["e_cap_kwh"]
+    # Calendar: excess >= stored - calendar_soc * capacity (and excess >= 0 from its bounds).
+    upper = np.zeros((n, 6 * n))
+    upper[:, stored], upper[:, excess] = eye, -eye
+    equality, rhs = np.zeros((2 * n, 6 * n)), np.zeros(2 * n)
     # Node balance: import - export = load + charge - discharge.
     equality[:n, imported], equality[:n, exported] = eye, -eye
     equality[:n, charge], equality[:n, discharge], rhs[:n] = -eye, eye, load
@@ -25,10 +35,10 @@ def plan(load, buy, sell, energy, bess, dt, terminal_price):
     equality[n:, stored] = eye - np.eye(n, k=-1)
     equality[n:, charge], equality[n:, discharge] = -bess["eta_charge"] * dt * eye, dt / bess["eta_discharge"] * eye
     rhs[n] = energy
-    capacity = bess["e_cap_kwh"]
     bounds = ([(0, bess["p_charge_max_kw"])] * n + [(0, bess["p_discharge_max_kw"])] * n + [(0, None)] * 2 * n
-              + [(bess["soc_min_frac"] * capacity, bess["soc_max_frac"] * capacity)] * n)
-    x = linprog(cost, A_eq=equality, b_eq=rhs, bounds=bounds, method="highs").x
+              + [(bess["soc_min_frac"] * capacity, bess["soc_max_frac"] * capacity)] * n + [(0, None)] * n)
+    x = linprog(cost, A_ub=upper, b_ub=np.full(n, wear["calendar_soc"] * capacity), A_eq=equality, b_eq=rhs,
+                bounds=bounds, method="highs").x
     return x[charge] - x[discharge]
 
 
@@ -56,8 +66,8 @@ class NodeCostMPC(BaseController):
         self.history = (self.history + [load])[-c.history_days * day:]
         times = pd.Timestamp(observation["timestamp"]) + pd.to_timedelta(np.arange(c.horizon_hours * day // 24) * dt, unit="h")
         prices = self.prices.reindex(times, method="ffill")
-        weekdays = times[1:].tz_convert(c.observation_timezone).weekday
+        weekdays = times[1:].tz_convert(c.observation_timezone).day_of_week
         loads = np.concatenate(([load], forecast(np.array(self.history), weekdays, c.forecast, day=day, days=c.forecast_days)))
         power = plan(loads, prices["buy"].to_numpy(), prices["sell"].to_numpy(), state["soc_before_frac"] * b["e_cap_kwh"],
-                     b, dt, c.terminal_price)
+                     b, dt, c.terminal_price, c.degradation)
         return TotalAction(float(power[0]) / base)

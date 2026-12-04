@@ -8,15 +8,15 @@ from controllers.sac import Config as SACConfig
 
 class ControllerConfigTest(unittest.TestCase):
     def test_controller_defaults_and_trial_overrides_are_independent(self):
-        rule = Config.controller("rule_based")
-        self.assertEqual(rule.case_path, str(ROOT / "data/switzerland/5bus/config.json"))
+        mpc = Config.controller("mpc")
+        self.assertEqual(mpc.case_path, str(ROOT / "data/switzerland/5bus/config.json"))
         config = SACConfig(
             {"architecture": "gru", "reward_term": "feeder_cost", "seed": 17,
              "actor_lr": 0.001, "extra_features": ["branches"]}, {"history_steps": 4})
         trainer = SACTrainer(config)
         self.assertIs(trainer.config, config)
-        self.assertEqual(rule.case_path, trainer.config.case_path)
-        self.assertEqual(rule.mode, trainer.config.mode)
+        self.assertEqual(mpc.case_path, trainer.config.case_path)
+        self.assertEqual(mpc.mode, trainer.config.mode)
         self.assertEqual((config.controller_type, config.architecture, config.history_steps), ("sac", "gru", 4))
         self.assertEqual((config.reward_term, config.seed, config.actor_lr), ("feeder_cost", 17, 0.001))
         config.extra_features.append("grid")
@@ -44,9 +44,9 @@ class ControllerConfigTest(unittest.TestCase):
                          {"architecture": "gru"}, {"seed": 17}, {"case_path": "data/other/config.json"}):
             self.assertNotEqual(Config.controller("sac", settings).output_path("trial_003"), expected)
         self.assertNotEqual(config.output_path("trial_004"), expected)
-        rule = Config.controller("rule_based")
-        self.assertEqual(rule.output_path("simulation", root="custom"),
-                         Path("custom/switzerland_5bus/node_cost/rule_based/simulation/seed_42"))
+        mpc = Config.controller("mpc")
+        self.assertEqual(mpc.output_path("simulation", root="custom"),
+                         Path("custom/switzerland_5bus/node_cost/mpc/simulation/seed_42"))
 
 
 if __name__ == "__main__":

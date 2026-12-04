@@ -115,6 +115,7 @@ class TorchCollector:
         self.encode(observation, observation.active)
         states = self._states(ids)
         rewards = info["rewards"]["controllers"][self.config.bess_id]
+        self.terms = info["rewards"]["terms"][self.config.bess_id]  # raw value of each reward term
         if self.trainer:
             rewards = self.trainer.reward(self, rewards, before, observation, terminated)
         rewards = rewards.tolist()
