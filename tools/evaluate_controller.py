@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from controllers import CONTROLLER_TYPE, Controller
-from controllers.base import Config
+from controllers.base import Config, node_scope
 from controllers.normalization import ObservationScaling
 from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, Reward
 from opendss_environment.results_scripts.summary import save_summary
@@ -61,9 +61,9 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, check
                 policy.observations.prices = prices["buy"]
             if hasattr(policy, "prices"):
                 policy.prices = prices
-        env.reward_function = Reward(controllers={policy.id: {
-            "devices": {"bess": [policy.id]}, "buses": [policy.bus], "weights": {"node_cost": 1.0},
-        } for policy in policies})
+        env.reward_function = Reward(controllers={policy.id: {"devices": {"bess": [policy.id]}}
+                                                  | node_scope(policy.bus, env.current_bus_voltages_pu)
+                                                  for policy in policies})
         node_costs = []
         with gzip.open(folder / "branches.csv.gz", "wt", encoding="utf-8", newline="", compresslevel=1) as stream:
             writer = None

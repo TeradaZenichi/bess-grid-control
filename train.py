@@ -7,7 +7,7 @@ import optuna
 from controllers.sac import Config, trainer
 
 
-STUDY = "sac_v1"  # new name whenever the search space in SACTrainer.hpo changes
+STUDY = "sac_v2"  # new name whenever the search space in SACTrainer.hpo changes
 OPTUNA = True
 HOURS = 10
 

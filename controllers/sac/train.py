@@ -21,7 +21,7 @@ from .networks import Actor, Critic
 from .observation import FEATURE_NAMES
 from .torch_collection import TorchCollector, stack_states
 from .torch_replay import TorchReplayPool
-from ..base import wear_terms
+from ..base import node_scope, wear_terms
 from ..episodes import split_episodes
 from ..normalization import ObservationScaling
 
@@ -72,8 +72,10 @@ class SACTrainer:
         """Reward scopes of the Torch environment."""
         config = self.config
         weights, parameters = wear_terms(config.degradation, self.bess, self.case.dt_h)
-        return {config.bess_id: {"devices": {"bess": [config.bess_id]}, "buses": [self.bess["bus"]],
-                                 "weights": {config.reward_term: 1.0} | weights, "parameters": parameters}}
+        node = node_scope(self.bess["bus"], (item.rsplit(".", 1)[0] for item in self.case.network.nodes))
+        return {config.bess_id: {"devices": {"bess": [config.bess_id]}, "buses": node["buses"],
+                                 "weights": {config.reward_term: 1.0} | weights,
+                                 "parameters": node["parameters"] | parameters}}
 
     def initial_soc(self, lanes):
         """SoC of each training lane at reset; lanes left out keep the case value."""

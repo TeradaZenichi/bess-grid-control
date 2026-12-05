@@ -20,6 +20,17 @@ def case_folder(case_path, root=None):
     return (Path(root) if root is not None else ROOT / "results") / name
 
 
+def node_scope(bess_bus, buses):
+    """Node cost at the BESS transformer meter: its busbar and the feeder nodes behind it, settled as one meter.
+
+    Buses of a node share the prefix of the busbar (bus_004_lv, bus_004_f1n1, ...).
+    """
+    prefix = bess_bus.removesuffix("_lv") + "_"
+    feeders = sorted(bus for bus in set(buses) if bus != bess_bus and bus.startswith(prefix))
+    return {"buses": [bess_bus, *feeders], "weights": {"node_cost": 1.0},
+            "parameters": {"node_cost": {"aggregate": True}}}
+
+
 def wear_terms(degradation, bess, dt):
     """Reward weights and parameters of the battery degradation cost (both terms linear).
 

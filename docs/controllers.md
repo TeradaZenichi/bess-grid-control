@@ -53,7 +53,9 @@ The objective of every controller is the node energy cost plus the battery wear:
 
     cost per step = node bill + cycle_cost/2 * cell throughput + calendar_cost * E * dt * max(SoC - calendar_soc, 0)
 
-- Node bill: import at the buy price, export at the sell price, at the BESS node.
+- Node bill: import at the buy price, export at the sell price, at the BESS transformer
+  meter: the busbar and the feeder nodes behind it settled as one meter
+  (`controllers.base.node_scope`, `node_cost` with `aggregate`).
 - Cycle wear: `cycle_cost` per kWh discharged from the cells (0.025), charged as half
   of it per kWh of cell throughput (charge + discharge).
 - Calendar wear: `calendar_cost` per kWh of capacity and hour, per unit of SoC above

@@ -8,7 +8,7 @@ import pandas as pd
 import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
-from ..base import case_folder
+from ..base import case_folder, node_scope
 from ..sac.train import terminal_settlement
 from .forecast import forecast
 from .node_cost import plan
@@ -19,10 +19,11 @@ LANES = 64
 
 def node_load(case, bess):
     """Node import (kW) with the BESS idle, recovered from the node cost of each step."""
-    path = case_folder(case.path) / "cache/node_load.csv.gz"
+    path = case_folder(case.path) / "cache" / f"node_meter_load_{bess['id']}.csv.gz"
     if path.exists():
         return pd.read_csv(path)["load_kw"].to_numpy()
-    scope = {bess["id"]: {"devices": {"bess": [bess["id"]]}, "buses": [bess["bus"]], "weights": {"node_cost": 1.0}}}
+    scope = {bess["id"]: {"devices": {"bess": [bess["id"]]}}
+             | node_scope(bess["bus"], (item.rsplit(".", 1)[0] for item in case.network.nodes))}
     env = MicrogridEnv(case, num_envs=LANES, device="cpu", dtype=torch.float64, controllers=scope)
     steps = len(case.timestamps)
     length = -(-steps // LANES)
