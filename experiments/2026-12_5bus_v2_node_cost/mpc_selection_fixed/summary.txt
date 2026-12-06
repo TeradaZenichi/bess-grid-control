@@ -1,0 +1,10 @@
+Forecast MAE on 5952 training starts (kW, mean load 19.0 kW):
+  persistence        21.69
+  day                12.97
+  week               14.42
+  similar_days   2   12.02
+  similar_days   4   11.29
+  similar_days   6   11.02
+Training cost by terminal price: {0.1: np.float64(28187.01), 0.12: np.float64(28188.13), 0.14: np.float64(28182.77), 0.16: np.float64(28174.44), 0.18: np.float64(28173.75), 0.2: np.float64(28174.72), 0.22: np.float64(28175.45)}
+Chosen: {'forecast': 'similar_days', 'forecast_days': 6, 'terminal_price': 0.18}
+Validation adjusted cost: idle 9393.76 | MPC 8826.02 | MPC perfect forecast 8779.48
