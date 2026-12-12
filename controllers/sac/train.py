@@ -36,6 +36,8 @@ class SACTrainer:
     """SAC on the batched Torch environment; specialists define the objective through the hooks below."""
 
     ACTION_MODE = None  # None keeps config.action_mode
+    RESIDUAL = None  # per_phase actions as a correction of base(): share of the phase range; None acts alone
+    COLLECTOR = TorchCollector  # Torch lanes of training and validation
 
     def __init__(self, config=None):
         self.config = config if config is not None else Config()
@@ -77,6 +79,10 @@ class SACTrainer:
                                  "weights": {config.reward_term: 1.0} | weights,
                                  "parameters": node["parameters"] | parameters}}
 
+    def base(self):
+        """Base BESS power (kW, + charge) of each case step that a residual actor corrects."""
+        return None
+
     def initial_soc(self, lanes):
         """SoC of each training lane at reset; lanes left out keep the case value."""
         return {}
@@ -101,8 +107,8 @@ class SACTrainer:
         if config.learning_starts < config.batch_size + min(config.num_envs, len(self.episodes)) * (config.nsteps - 1):
             raise ValueError("learning_starts must cover one batch plus each lane's pending n-step transitions")
         queues = self.episode_queues(max(1, min(config.num_envs, len(self.episodes), config.num_training_episodes)))
-        self.collector = TorchCollector(self, len(queues), scopes, training=True)
-        self.validator = TorchCollector(self, len(self.validation), scopes)
+        self.collector = self.COLLECTOR(self, len(queues), scopes, training=True)
+        self.validator = self.COLLECTOR(self, len(self.validation), scopes)
         self.replay = TorchReplayPool(config, len(FEATURE_NAMES), action_size, len(queues), device=self.device)
 
         self.checkpoint, self.best = output / "actor.pt", None

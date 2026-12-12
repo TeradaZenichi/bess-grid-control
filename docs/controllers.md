@@ -17,7 +17,9 @@ controllers/
         node_cost.py    # plan() (LP, HiGHS) and NodeCostMPC (OpenDSS inference)
         forecast.py     # node load forecasts (similar_days, ...)
         replay.py       # MPC replayed on the idle node load (exact for the node cost)
-        config.json     # horizon, forecast, history, terminal_price
+        grid.py         # grid MPC: per-phase LP with linearized voltage, VUF and loading
+        config.json     # horizon, forecast, history, terminal_price, grid (weights, ...)
+    rules.py            # local rules: volt-var/volt-watt, phase balance, peak shaving
     sac/
         train.py        # SACTrainer: generic SAC with the objective hooks
         node_cost.py    # NodeCostSAC: node cost specialist
@@ -77,6 +79,16 @@ N days of the same day type). `NodeCostMPC` applies the first step in OpenDSS;
 exact because the node cost is linear in the BESS power (BESS on the busbar).
 `python -m tests.mpc_forecast` selects the forecast and `terminal_price` on the
 training windows.
+
+## Grid baselines
+
+Baselines for the grid objectives (voltage, unbalance, transformer loading), per phase:
+local rules (`controllers/rules.py`: volt-var/volt-watt, phase balancing, peak shaving)
+and a grid MPC (`controllers/mpc/grid.py`: the node-cost LP with per-phase p and q and a
+power flow linearized with constant sensitivities). `python -m tools.compare_grid [names]`
+evaluates them closed loop in the Torch environment. Phase transfers go through the DC link
+of the inverter in both environments (the cells see only the net power). Formulations,
+metrics and results: [grid-baselines.md](grid-baselines.md).
 
 ## SAC
 

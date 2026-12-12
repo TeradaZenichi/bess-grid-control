@@ -19,6 +19,11 @@ class TorchCollector:
         self.trainer = trainer if training else None  # training lanes use the trainer's initial_soc and reward
         self.prices = torch.as_tensor(trainer.case.prices[:, 0], device=trainer.device)
         self.ahead = torch.arange(4, 97, 4, device=trainer.device)
+        from ..base import Config as ControllerConfig  # late imports: mpc.replay imports sac.train
+        from ..mpc.replay import node_forecast
+        loads = node_forecast(trainer.case, trainer.bess, vars(ControllerConfig.controller("mpc")),
+                              config.observation_timezone)  # the same node load forecast as the MPC
+        self.forecast = torch.as_tensor(loads / scaling.meter_s_kva, device=trainer.device)
         self.env = env = MicrogridEnv(trainer.case, num_envs=count, device=trainer.device,
                                      dtype=getattr(torch, config.dtype), controllers=scopes)
         self.count, self.config, self.scaling, self.actions = count, config, scaling, trainer.actions
@@ -44,6 +49,9 @@ class TorchCollector:
         self.low = torch.as_tensor(trainer.actions.low, device=env.device, dtype=env.dtype)
         self.high = torch.as_tensor(trainer.actions.high, device=env.device, dtype=env.dtype)
         self.remaining = [0] * count
+        base = trainer.base()  # residual actor: base power of each step (kW), observed / BESS kVA
+        self.base = None if base is None else torch.as_tensor(base, device=env.device, dtype=env.dtype)
+        self.residual, self.rating = trainer.RESIDUAL, bess.config["s_max_kva"]
 
     def encode(self, obs, selected, *, clear=False):
         env, scaling = self.env, self.scaling
@@ -68,6 +76,8 @@ class TorchCollector:
             vuf[:, None], obs.bess_soc[:, self.target:self.target + 1], previous,
             obs.rates / scaling.price_ref_per_kwh, self.calendar[obs.index],
             self.prices[(obs.index[:, None] + self.ahead).clamp(max=len(self.prices) - 1)] / scaling.price_ref_per_kwh,
+            self.forecast[obs.index].to(env.dtype),
+            (self.base[obs.index, None] if self.base is not None else torch.zeros_like(vuf[:, None])) / self.rating,
         ), dim=-1).float()
         previous_history = torch.zeros_like(self.history) if clear else self.history
         previous_mask = torch.zeros_like(self.mask) if clear else self.mask
@@ -94,11 +104,21 @@ class TorchCollector:
         self.encode(obs, info["reset"], clear=True)
         return self._states(windows)
 
+    def correct(self, actions, index):
+        """Residual dispatch (lanes, 3, 2) in pu of the network base: the base power split over the phases plus the
+        actor's P moved between phases (zero sum) and its Q, each at most RESIDUAL of the phase range."""
+        p, q = (self.residual * actions.to(self.env.dtype) * (self.high - self.low) / 2).reshape(len(actions), 2, 3).unbind(1)
+        p = p - p.mean(dim=1, keepdim=True) + self.base[index][:, None] / 3 / self.env.base_kva
+        return torch.stack((p, q), dim=-1)
+
     def step(self, ids, actions):
         env = self.env
         lanes = torch.as_tensor(ids, device=env.device)
         dispatch = env.zero_bess.clone()
-        if isinstance(self.actions, ActivePowerActions):
+        before = env.observe()
+        if self.base is not None:
+            dispatch[lanes[:, None], self.target, self.phases, :] = self.correct(actions, before.index[lanes])
+        elif isinstance(self.actions, ActivePowerActions):
             p = actions[:, 0].to(env.dtype) * (self.actions.rating / env.base_kva / len(self.phases))
             dispatch[lanes[:, None], self.target, self.phases, 0] = p[:, None]
         else:
@@ -108,7 +128,6 @@ class TorchCollector:
                 dispatch[lanes[:, None], self.target, self.phases, :] = values[:, None] / len(self.phases)
             else:
                 dispatch[lanes[:, None], self.target, self.phases, :] = values.reshape(len(ids), 2, 3).transpose(1, 2)
-        before = env.observe()
         observation, _, terminated, failed, info = env.step(TensorAction(bess=dispatch), full_info=False)
         if failed[lanes].any():
             raise RuntimeError("The Torch environment produced an invalid or nonconvergent transition")

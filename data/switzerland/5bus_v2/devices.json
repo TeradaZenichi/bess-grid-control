@@ -22,7 +22,8 @@
       "soc_init_frac": 0.5,
       "soc_min_frac": 0.1,
       "soc_max_frac": 1.0,
-      "cyclic_soc": false
+      "cyclic_soc": false,
+      "inverter_efficiency": 0.975
     }
   ],
   "pv": [

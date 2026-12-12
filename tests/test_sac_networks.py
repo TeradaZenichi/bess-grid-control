@@ -21,8 +21,8 @@ SCALING = ObservationScaling(s_base_kva=1000)
 
 def state(architecture):
     if architecture == "mlp":
-        return np.linspace(-1, 1, 456, dtype=np.float32)
-    return {"history": np.linspace(-1, 1, 448, dtype=np.float32).reshape(8, 56),
+        return np.linspace(-1, 1, 656, dtype=np.float32)
+    return {"history": np.linspace(-1, 1, 648, dtype=np.float32).reshape(8, 81),
             "mask": np.array([False] * 5 + [True] * 3)}
 
 

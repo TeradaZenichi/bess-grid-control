@@ -31,6 +31,7 @@ PV_KWP = (3.0, 12.0)
 SINGLE_PHASE_KVA = 3.6
 MV_PV_KWP = 600.0
 ADOPTION = 0.9  # high-PV scenario: daytime overvoltage at the BESS node
+INVERTER_EFFICIENCY = 0.975  # per conversion, power moved between phases (AC -> DC -> AC); typical 97-98 %
 T4_KVA = 125.0  # small rural transformer: occasional overload at the BESS node
 SEED = 7
 
@@ -79,6 +80,7 @@ def build(folder, segments_m=SEGMENTS_M, adoption=ADOPTION, mv_pv_kwp=MV_PV_KWP,
     (folder / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
 
     devices = json.loads((SOURCE / "devices.json").read_text(encoding="utf-8"))
+    devices["bess"] = [item | {"inverter_efficiency": INVERTER_EFFICIENCY} for item in devices["bess"]]
     by_bus = {}
     for evse in devices["evse"]:
         bus = evse["bus"].removesuffix("_lv")

@@ -15,7 +15,7 @@ import torch
 from powerflow_torch_environment import load_case
 
 from controllers.base import Config as ControllerConfig, case_folder
-from controllers.mpc.replay import node_load, run
+from controllers.mpc.replay import current_load, node_load, run
 from controllers.sac import Config, trainer
 from controllers.sac.torch_collection import TorchCollector
 
@@ -54,7 +54,8 @@ if __name__ == "__main__":
     weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(config.observation_timezone).day_of_week.to_numpy()
 
     rows = pd.DataFrame(windows)
-    for name, options in (("idle", {"idle": True}), ("mpc", {}), ("mpc_perfect", {"perfect": True})):
+    current = current_load(case, bess, config.observation_timezone)  # current-step load, SAC information
+    for name, options in (("idle", {"idle": True}), ("mpc", {"current": current}), ("mpc_perfect", {"perfect": True})):
         rows[name] = [run(load, prices, weekdays, window["start_step"], window["episode_steps"], bess, case.dt_h,
                           settings, **options) for window in windows]
     for path in sorted(config.output_path(RUN).parent.glob("seed_*/actor.pt")):

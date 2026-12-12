@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from ..mpc.forecast import forecast
+
 
 PHASES = ("a", "b", "c")
 FEATURE_NAMES = (
@@ -19,6 +21,8 @@ FEATURE_NAMES = (
     "buy_price_scaled", "sell_price_scaled",
     *(f"{period}_{fn}" for period in ("day", "week", "year") for fn in ("sin", "cos")),
     *(f"buy_price_{hour}h_ahead_scaled" for hour in range(1, 25)),
+    *(f"node_load_{hour}h_ahead_scaled" for hour in range(1, 25)),  # MPC forecast, hourly means / meter kVA
+    "base_p_scaled",  # base power of a residual actor / BESS kVA (zero without one)
 )
 
 
@@ -47,11 +51,14 @@ class LocalObservation:
         self.flat_size = history_steps * (len(FEATURE_NAMES) + 1)
         self.timezone = ZoneInfo(timezone_name)
         self.prices = None  # buy price Series indexed by UTC timestamp; None repeats the current price
+        from ..base import Config
+        self.forecast = vars(Config.controller("mpc"))  # node load forecast settings, as in the MPC
         self.reset()
 
     def reset(self):
         self.history = deque(maxlen=self.history_steps)
         self.last_timestamp = None
+        self.loads = []  # node load without the BESS (kW), measured at the meter
 
     def encode(self, observation, *, flatten=False):
         """Add the current sample and return the padded history and validity mask."""
@@ -92,11 +99,19 @@ class LocalObservation:
         if self.prices is not None:
             times = pd.Timestamp(timestamp) + pd.to_timedelta(np.arange(1, 25), unit="h")
             ahead = self.prices.to_numpy()[np.minimum(self.prices.index.searchsorted(times), len(self.prices) - 1)]
+        day, base, settings = round(24 / observation["dt_h"]), self.scaling.s_base_kva, self.forecast
+        if timestamp == self.last_timestamp:
+            self.loads.pop()
+        self.loads = (self.loads + [(-p.sum() - sum(state["previous_p_pu"].values())) * base])[-settings["history_days"] * day:]
+        future = (pd.Timestamp(timestamp) + pd.to_timedelta(np.arange(1, day + 1) * observation["dt_h"], unit="h"))
+        weekdays = future.tz_convert(self.timezone.key).day_of_week
+        loads = forecast(np.array(self.loads), weekdays, settings["forecast"], day=day, days=settings["forecast_days"])
         return np.concatenate((
             self.scaling.voltage(voltage), np.column_stack((np.sin(relative), np.cos(relative))).ravel(),
             *imported, loading / 100,
             [self.scaling.vuf(100 * abs(negative) / abs(positive)), state["soc_before_frac"]],
             *previous, self.scaling.price(prices), self._calendar(timestamp), self.scaling.price(ahead),
+            loads.reshape(24, -1).mean(axis=1) / self.scaling.meter_s_kva, [0.0],
         ), dtype=np.float32)
 
     def _calendar(self, timestamp):

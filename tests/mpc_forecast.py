@@ -10,7 +10,7 @@ from powerflow_torch_environment import load_case
 from controllers.base import Config as ControllerConfig
 from controllers.episodes import split_episodes
 from controllers.mpc.forecast import METHODS, forecast
-from controllers.mpc.replay import node_load, run
+from controllers.mpc.replay import current_load, node_load, run
 from controllers.sac import Config
 
 
@@ -28,6 +28,7 @@ if __name__ == "__main__":
     settings = vars(ControllerConfig.controller("mpc"))
     episodes, validation = split_episodes(case)
     load, prices, dt = node_load(case, bess), np.asarray(case.prices), case.dt_h
+    current = current_load(case, bess, config.observation_timezone)  # current-step load, SAC information
     weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(config.observation_timezone).day_of_week.to_numpy()
     horizon = settings["horizon_hours"] * round(24 / dt) // 24
 
@@ -47,7 +48,7 @@ if __name__ == "__main__":
     settings["forecast_days"] = settings["forecast_days"] or 4
 
     # 2. Terminal price on the training windows.
-    costs = {price: total(episodes, load, prices, weekdays, bess, dt, settings | {"terminal_price": price})
+    costs = {price: total(episodes, load, prices, weekdays, bess, dt, settings | {"terminal_price": price}, current=current)
              for price in TERMINAL_PRICES}
     print("Training cost by terminal price:", {price: round(cost, 2) for price, cost in costs.items()})
     settings["terminal_price"] = min(costs, key=costs.get)
@@ -55,6 +56,6 @@ if __name__ == "__main__":
 
     # 3. Validation weeks, same adjusted cost as the SAC validation.
     idle = total(validation, load, prices, weekdays, bess, dt, settings, idle=True)
-    mpc = total(validation, load, prices, weekdays, bess, dt, settings)
+    mpc = total(validation, load, prices, weekdays, bess, dt, settings, current=current)
     best = total(validation, load, prices, weekdays, bess, dt, settings, perfect=True)
     print(f"Validation adjusted cost: idle {idle:.2f} | MPC {mpc:.2f} | MPC perfect forecast {best:.2f}")

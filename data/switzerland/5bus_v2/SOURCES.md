@@ -19,7 +19,7 @@ Paper case. Every input has a citable source or a declared assumption. Generated
 | Sell price | 0.1350 high / 0.0945 low (energy 0.0850 / 0.0445 + 0.05 guarantee of origin) | ewz EEA solar feed-in sheet valid in 2024, also used for 2023 (2023 sheet not found; ewz announced an average of 0.13 from 2023): declared |
 | Spot price (scenario) | CH day-ahead, hourly, EUR/MWh | Energy-Charts API, data Bundesnetzagentur / SMARD.de, CC BY 4.0 (`../prices/sources/`) |
 | EVs | 24 EVSEs, ASAP charging; chargers >= 50 kW on the busbar, the others along the feeders | GridCharge / ChargePlace Scotland sessions mapped to the case timeline (`docs/ev-support.md`); 120 kWh battery and target SoC 1.0 assumed |
-| BESS | `b1` at `bus_004_lv` (busbar): 100 kWh, 40 kW, 50 kVA, efficiencies 95% / 95%, SoC 10-100%, initial 50% | design choice; on the busbar the node cost stays linear in BESS power |
+| BESS | `b1` at `bus_004_lv` (busbar): 100 kWh, 40 kW, 50 kVA, efficiencies 95% / 95% on the net cell power, SoC 10-100%, initial 50%; power moved between phases goes through the DC link with an inverter efficiency of 97.5% per conversion (typical European efficiency of three-phase battery inverters, 97-98%; to verify against a datasheet) | design choice; on the busbar the node cost stays linear in BESS power |
 
 ## Degradation cost (`controllers/config.json`, `degradation`)
 
@@ -49,7 +49,7 @@ Linear, so the MPC LP and the replay stay exact; same terms in the Torch reward
 
 ```
 cae2bd0785e6578bbe050707f75097593d3fecbc3cfb43353659d4144f5482c7  5bus_v2/config.json
-090f4db09a660631a70753634908b89402ac5bef8bab71f88ba3bdba816393ee  5bus_v2/devices.json
+3aaf6a7f98f0f64da9beb07ef145beff0f140041f261437cfae8a9dbd16d6a34  5bus_v2/devices.json
 1c9a553f6ab7ee5e85bb6ec14669a7c6fb4c8792ea339a81c9261d9a34963955  5bus_v2/dss/Master.dss
 8b55493ff649f055aef4a44c062a1d9fba80df0b5763b09bd6b8d745358824b0  5bus_v2/pv.csv
 9118d070e01b046b258b6b8393b82f1e1d5f34d1717010c3c2aae6d589b60b53  5bus/unbalanced_demand.csv

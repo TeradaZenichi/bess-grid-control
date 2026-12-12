@@ -3,6 +3,7 @@
   "num_envs": 64,
   "dtype": "float64",
   "action_mode": "p_soc",
+  "residual": false,
   "cpu_threads": 4,
   "actor_lr": 0.0003,
   "critic_lr": 0.0002,

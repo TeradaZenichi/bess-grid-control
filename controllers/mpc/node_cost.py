@@ -60,7 +60,9 @@ class NodeCostMPC(BaseController):
         c, b = self.config, self.parameters
         dt, base = observation["dt_h"], observation["base"]["s_base_kva"]
         state = observation["components"]["bess"][self.id]
-        imported = -sum(row["p_flow_pu"] for row in observation["branches"]) * base
+        imported = -sum(row["p_flow_pu"] for row in observation["branches"]  # the meter (T4), not the feeder cables
+                        if row["element"].lower() == self.scaling.meter_element.lower()
+                        and row["terminal"] == self.scaling.meter_terminal) * base
         load = imported - sum(state["previous_p_pu"].values()) * base
         day = round(24 / dt)
         self.history = (self.history + [load])[-c.history_days * day:]

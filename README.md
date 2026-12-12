@@ -14,4 +14,4 @@ Use Python 3.11+. Run `python train.py` to train SAC (or an Optuna study) and `p
 the controllers on the test year, both in the batched Torch environment. OpenDSS is the final cross-check
 (`python -m tools.evaluate_controller`).
 
-[Experiments](experiments/) · [Controllers](docs/controllers.md) · [Network](docs/network-diagram.md) · [Data](docs/data.md) · [Research plan](docs/research-plan.md)
+[Experiments](experiments/) · [Controllers](docs/controllers.md) · [Grid baselines](docs/grid-baselines.md) · [Network](docs/network-diagram.md) · [Data](docs/data.md) · [Research plan](docs/research-plan.md)
