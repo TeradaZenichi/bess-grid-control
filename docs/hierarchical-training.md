@@ -36,7 +36,7 @@ Na primeira versão, manter uma rodada por passo de 15 minutos. Uma oferta recus
 
 Treinar uma política por vez. Sortear por episódio o comportamento dos demais equipamentos entre regras, perfis históricos e políticas previamente congeladas. Variar horários de chegada, tarifas, geração, erros de previsão, SoC, duração dos pedidos e indisponibilidades. Reservar combinações de parceiros e pedidos para avaliar generalização. Distribuir as condições iniciais sem usar informações futuras do episódio.
 
-Em J1, treinar e selecionar o BESS sem mensagens externas. O MPC econômico e o residual operam em conjunto. Variar recarga e geração como condições externas. Em B4, congelar a política e aplicar limites C por roteiro, preservando SoC e histórico. Se houver perda de desempenho, avaliar treino com faixas variadas em uma ablação separada. Manter fixo o orçamento do CMDP. Em J3, treinar o nó para comparar ofertas D dos dispositivos congelados e lidar com recusas.
+Em J1, manter o treinamento autônomo como referência. No [piloto B4](papers/j1-bess.md#b4--piloto-com-restrições-aleatórias), comparar com uma política treinada sob limites C aleatórios, mantendo as observações do residual e o orçamento do CMDP. Selecionar ambas em operação autônoma e avaliá-las congeladas sob as mesmas agendas. Variar recarga e geração como condições externas. Em J3, treinar o nó para comparar ofertas D dos dispositivos congelados e lidar com recusas.
 
 No artigo 2, treinar o agregador com pedidos de redução e recuperação, incluindo saídas antecipadas. O PV pode usar otimização por intervalo. Preservar o PV de fator de potência fixo no caso original. Comparar cada agente com sua referência local antes de liberar suas ofertas para o nível seguinte.
 

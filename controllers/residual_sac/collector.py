@@ -35,7 +35,22 @@ class ResidualCollector(TorchCollector):
         p = p - p.mean(dim=1, keepdim=True) + self.base[index][:, None] / 3 / self.env.base_kva
         return torch.stack((p, q), dim=-1)
 
+    def command(self, actions, index, soc):
+        """Fall back to balanced MPC if physical clipping would violate the AC window."""
+        command = self.correct(actions, index)
+        if self.mpc.windows:
+            limits = [self.mpc.limits_at(self.env.case.timestamps[t])[:2] for t in index.tolist()]
+            lo, hi = command.new_tensor(limits).unbind(1)
+            p, q = (command * self.env.base_kva).unbind(-1)
+            point = self.env.bess.operate(soc, p[:, None], q[:, None], self.env.dt)
+            net = point.active_kw[:, self.target].sum(-1)
+            fallback = (net < lo - 1e-6) | (net > hi + 1e-6)
+            base = self.base[index].clamp(lo, hi) / (3 * self.env.base_kva)
+            command[fallback, :, 0] = base[fallback, None]
+            command[fallback, :, 1] = 0
+        return command
+
     def dispatch(self, lanes, actions, before):
         dispatch = self.env.zero_bess.clone()
-        dispatch[lanes[:, None], self.target, self.phases, :] = self.correct(actions, before.index[lanes])
+        dispatch[lanes[:, None], self.target, self.phases, :] = self.command(actions, before.index[lanes], before.bess_soc[lanes])
         return dispatch

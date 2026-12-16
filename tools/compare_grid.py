@@ -143,7 +143,8 @@ def residual_policy(path, case, bess):
         state["started"] = True
         action = specialist.actor.deterministic_action(stack_states(collector._states(range(len(m["index"]))).values()))
         act.base = collector.base[obs.index].numpy()  # MPC net power of the same decision (kW)
-        return collector.correct(action, obs.index).numpy() * collector.env.base_kva
+        return collector.command(action, obs.index, obs.bess_soc).numpy() * collector.env.base_kva
+    act.set_limits = specialist.mpc.set_limits
     return act
 
 

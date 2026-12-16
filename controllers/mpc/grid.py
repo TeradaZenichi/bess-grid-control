@@ -24,7 +24,7 @@ from ..episodes import split_episodes
 from ..normalization import ObservationScaling
 from ..sac.observation import calendar_features
 from .forecast import forecast
-from .node_cost import plan as node_plan
+from .node_cost import PowerLimits, plan as node_plan
 from .replay import LANES, current_load, measured_load, node_load, past
 
 
@@ -308,7 +308,7 @@ class GridMPC:
         return np.array(result)
 
 
-class EconomicMPC(GridMPC):
+class EconomicMPC(PowerLimits, GridMPC):
     """The node-cost MPC (node_cost.plan), balanced over the phases."""
 
     def act(self, index, soc):
@@ -317,7 +317,8 @@ class EconomicMPC(GridMPC):
             idle = self.forecasts(int(t))
             window = slice(int(t), int(t) + len(idle["load"]))
             power = node_plan(idle["load"], self.prices[window, 0], self.prices[window, 1], value * self.bess["e_cap_kwh"],
-                              self.bess, self.case.dt_h, self.settings["terminal_price"], self.settings["degradation"])[0]
+                              self.bess, self.case.dt_h, self.settings["terminal_price"], self.settings["degradation"],
+                              self.horizon_limits(self.case.timestamps[window]))[0]
             result.append([[power / 3, 0.0]] * 3)
         return np.array(result)
 

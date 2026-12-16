@@ -87,14 +87,17 @@ class BaseController(ABC):
         soc = observation["components"]["bess"][self.id]["soc_before_frac"]
         energy = max(0., soc - b["soc_min_frac"]) * b["e_cap_kwh"]
         space = max(0., b["soc_max_frac"] - soc) * b["e_cap_kwh"]
+        lo, hi, ids = self.limits_at(observation["timestamp"])
         return {"sender": self.id, "start": observation["timestamp"], "step_s": round(dt * 3600),
-                "soc_frac": soc, "available_cell_kwh": energy, "limits_ids": [],
-                "feasible_p_min_kw": -min(b["p_discharge_max_kw"], b["s_max_kva"], energy * b["eta_discharge"] / dt),
-                "feasible_p_max_kw": min(b["p_charge_max_kw"], b["s_max_kva"], space / (dt * b["eta_charge"]))}
+                "soc_frac": soc, "available_cell_kwh": energy, "limits_ids": ids,
+                "feasible_p_min_kw": -min(-lo, b["p_discharge_max_kw"], b["s_max_kva"], energy * b["eta_discharge"] / dt),
+                "feasible_p_max_kw": min(hi, b["p_charge_max_kw"], b["s_max_kva"], space / (dt * b["eta_charge"]))}
+
+    def limits_at(self, timestamp):
+        return -float("inf"), float("inf"), []
 
     def set_limits(self, limits):
-        """External operating limits are not supported yet."""
-        raise NotImplementedError("External BESS limits are not implemented")
+        raise NotImplementedError("External BESS limits require the economic MPC")
 
     def report(self, info, *, base_p_kw=None):
         """Read a completed step from the named environment's full info."""
@@ -110,10 +113,13 @@ class BaseController(ABC):
                 target = dict.fromkeys(measured, target / len(measured))
             saturated |= any(abs(value - target[phase]) * scale > 1e-6 for phase, value in measured.items())
             powers.append({phase: value * scale for phase, value in measured.items()})
-        return {"sender": self.id, "start": before["timestamp"], "limits_ids": [], "base_p_kw": base_p_kw,
+        lo, hi, ids = self.limits_at(before["timestamp"])
+        net = sum(powers[0].values())
+        violation = max(lo - net, net - hi, 0.)
+        return {"sender": self.id, "start": before["timestamp"], "limits_ids": ids, "base_p_kw": base_p_kw,
                 "executed_p_kw": powers[0], "executed_q_inj_kvar": powers[1], "soc_end_frac": actual["soc_after_frac"],
                 "inverter_loss_kw": actual["inverter_loss_pu"] * scale, "saturated": saturated,
-                "violation_kw": 0., "reason": "saturation" if saturated else None}
+                "violation_kw": violation, "reason": "power_limit" if violation > 1e-6 else "saturation" if saturated else None}
 
     @abstractmethod
     def act(self, observation: dict, objective: dict) -> TotalAction | PhaseAction:

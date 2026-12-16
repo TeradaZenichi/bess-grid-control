@@ -4,10 +4,11 @@ import unittest
 
 import numpy as np
 import torch
-from powerflow_torch_environment import elements, load_case
+from powerflow_torch_environment import MicrogridEnv, elements, load_case
 
 from controllers.base import Config
 from controllers.episodes import split_episodes
+from controllers.mpc.grid import EconomicMPC
 from controllers.residual_sac.collector import ResidualCollector
 from tools import compare_grid
 
@@ -50,6 +51,24 @@ class DispatchStepTest(unittest.TestCase):
 
 
 class ResidualCommandTest(unittest.TestCase):
+    def test_limit_after_phase_saturation(self):
+        collector = object.__new__(ResidualCollector)
+        env = collector.env = MicrogridEnv(CASE, num_envs=3)
+        mpc = collector.mpc = EconomicMPC(CASE, BESS, {})
+        collector.target, collector.residual = 0, 1.
+        collector.high = torch.tensor([40.] * 3 + [50.] * 3, dtype=env.dtype) / (3 * env.base_kva)
+        collector.low = -collector.high
+        index, soc = torch.arange(3), torch.full((3, 1), .5, dtype=env.dtype)
+        collector.base = torch.zeros(3, dtype=env.dtype)
+        actions = torch.tensor([[-1., 1., 1., 0., 0., 0.], [1., -1., -1., 0., 0., 0.], [.2, -.2, 0., .1, 0., 0.]])
+        raw = collector.command(actions, index, soc)
+        self.assertGreater(execute(raw.numpy() * env.base_kva)[0][0].sum(), 1.)
+        mpc.set_limits(dict(start=CASE.timestamps[0], steps=3, p_min_kw=0, p_max_kw=0))
+        np.testing.assert_allclose(mpc.act(index.tolist(), soc[:, 0].tolist()), 0.)
+        safe = collector.command(actions, index, soc)
+        torch.testing.assert_close(safe[2], raw[2])
+        np.testing.assert_allclose(execute(safe.numpy() * env.base_kva)[0].sum(axis=1), 0., atol=1e-6)
+
     def test_zero_correction_is_the_economic_mpc_split_over_the_phases(self):
         collector = object.__new__(ResidualCollector)
         collector.residual, collector.base = 1.0, torch.tensor([12.0, -9.0], dtype=torch.float64)

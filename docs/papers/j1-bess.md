@@ -41,7 +41,7 @@ O objetivo residual considera excesso de VUF acima de 2%, desgaste e energia per
 | Residual e CMDP | [Variantes livre, fixa e CMDP](../../controllers/residual_sac/__init__.py), [busca residual](../../controllers/residual_sac/residual.py), [seleção por viabilidade](../../controllers/residual_sac/cmdp.py) | Executar ablações com o mesmo orçamento de experimentação |
 | Orçamento | [Configuração](../../controllers/residual_sac/config.json) registra 3,095706 pu.h em 8.064 passos do MPC econômico de validação, cerca de 0,000383892 pu.h/passo | Fixar o valor antes do teste. Recalcular em caso de mudança de cenário, malha, escopo ou modelo físico |
 | Avaliação | [compare_grid](../../tools/compare_grid.py) mede desvio, saturação, transferência e perdas para todas as sementes | Executar a campanha e validar o caminho residual completo em OpenDSS, inclusive com limites temporários |
-| Integração | [BaseController](../../controllers/base.py) fornece `status` e `report` ao MPC e SAC. [Testes](../../tests/test_controller_messages.py) cobrem OpenDSS e Torch com interface nomeada | Integrar o [coletor residual](../../controllers/residual_sac/collector.py) e implementar limites externos. `set_limits` ainda lança `NotImplementedError` |
+| Integração | [MPC econômico](../../controllers/mpc/node_cost.py) recebe limites temporários. O [residual](../../controllers/residual_sac/collector.py) verifica a execução prevista. [Testes](../../tests/test_controller_messages.py) cobrem a interface nomeada | Avaliar B4 e implementar confirmação de mensagens para o nó |
 
 ## 3. Campanha experimental
 
@@ -63,6 +63,62 @@ Para B5, usar controladores externos simples e identificados. O ensaio pode come
 - Usar pelo menos cinco sementes pareadas para os agentes aprendidos. Publicar resultados individuais, média, dispersão e diferenças pareadas. Não tratar os passos temporais como réplicas independentes.
 - Reportar excesso de VUF em %.h, excesso de tensão em pu.h, tempo e pior valor fora dos limites, carregamento, custo em CHF, desvio líquido em kWh, perdas e diferença de potência aparente entre fases. Tratar a diferença de fases como diagnóstico da hipótese de serviço. Documentar as capacidades exigidas do conversor.
 - Em B4, congelar pesos e previsões de entrada para cada par de cenários. Comparar com a mesma política autônoma desde o mesmo estado inicial. Medir a janela limitada e a recuperação posterior. Preservar SoC e histórico, com uma única liquidação terminal. Publicar B4 separadamente dos resultados autônomos.
+
+### B4 · Piloto com restrições aleatórias
+
+**Pergunta.** Treinar com limites temporários melhora a operação sob coordenação sem prejudicar o desempenho autônomo? A geração aleatória ainda está planejada. As probabilidades abaixo são hipóteses para o piloto. O [MPC](../../controllers/mpc/node_cost.py) já aceita janelas explícitas via `set_limits()`.
+
+| Política | Treinamento | Seleção principal | Avaliação com pesos congelados |
+|---|---|---|---|
+| A | Todos os episódios autônomos | Sem mensagens externas | Operação autônoma, faixa nominal e agendas restritivas fixas |
+| B | Sortear episódios com e sem restrições | Mesmo critério autônomo de A | Mesmos cenários, estados iniciais e agendas de A |
+
+Parear sementes e manter arquitetura, observações, orçamento de tensão e número de episódios iguais. O SAC residual continua recebendo a potência base do MPC. A verificação física da ação final vale para ambas as políticas.
+
+#### Sorteio da agenda de B
+
+| Parâmetro | Distribuição inicial |
+|---|---|
+| Episódio | 50% autônomo e 50% com eventos. Em 80 episódios, esperar cerca de 40 de cada tipo |
+| Frequência nos episódios com eventos | Sortear 1, 2 ou 3 eventos por dia com igual probabilidade |
+| Início | Sortear entre os passos livres de 15 minutos, sem sobreposição e com duração completa dentro do dia e do episódio |
+| Duração | 15 min (10%), 30 min (15%), 1 h (30%), 2 h (30%) ou 4 h (15%) |
+| Antecedência do aviso | Imediata (50%), 1 h (25%) ou 4 h (25%) |
+
+A duração média proposta é de 6,4 passos, ou 1,6 h. Para dias de 24 h, a fração esperada de passos sob restrição é aproximadamente `0,5 × 2 × 1,6 / 24 = 6,7%`. Medir a fração realizada. O MPC também pode antecipar decisões entre o aviso e o início da janela.
+
+| Tipo de evento | Probabilidade | Faixa de P total no terminal CA para o BESS de ±40 kW |
+|---|---:|---|
+| Limitar carga | 35% | [−40, +L] kW |
+| Limitar descarga | 35% | [−L, +40] kW |
+| Limitar ambas | 20% | [−L, +L] kW |
+| Bloquear intercâmbio ativo líquido | 10% | [0, 0] kW |
+
+Nos três primeiros casos, sortear a intensidade e depois uma fração uniforme dentro da faixa. Multiplicar a fração pelo limite nominal de cada sentido. Usar a mesma fração nos dois sentidos quando ambos forem limitados.
+
+| Intensidade | Probabilidade condicional | Potência permitida | L para 40 kW |
+|---|---:|---:|---:|
+| Leve | 20% | 60–90% | 24–36 kW |
+| Moderada | 50% | 25–60% | 10–24 kW |
+| Severa | 30% | 0–25% | 0–10 kW |
+
+Com P total nulo, ainda é possível redistribuir potência entre fases e atuar em Q dentro dos limites físicos. Registrar perdas e variação do SoC mesmo nesses intervalos.
+
+#### Implementação proposta
+
+1. Em [config.json](../../controllers/residual_sac/config.json), agrupar os parâmetros em `random_limits`, com `enabled` desativado por padrão. Usar um gerador aleatório separado, derivado da semente do treino e do número da repetição do episódio. Salvar a agenda para reprodução.
+2. No [coletor residual](../../controllers/residual_sac/collector.py), sortear a agenda ao reiniciar cada ambiente de treino. Isolar as janelas por ambiente e separar treino e validação, que hoje compartilham o MPC. Guardar a base por ambiente para evitar colisões no mesmo instante. Atualizar também sua leitura no [cálculo de perdas](../../controllers/residual_sac/residual.py) e na [avaliação](../../tools/compare_grid.py).
+3. Antes do replanejamento, enviar ao MPC somente os eventos já anunciados, cada um com ID próprio. Se o aviso anteceder o episódio, entregá-lo no primeiro passo. Registrar aviso, início e fim em UTC. Preservar SoC e histórico ao ativar e expirar a faixa.
+4. Verificar que duas simulações no mesmo instante podem ter limites diferentes, que um evento ainda desconhecido não altera a ação e que desativar o sorteio reproduz o caminho autônomo. Manter as agendas de avaliação independentes das usadas no treino.
+
+#### Como calibrar o piloto
+
+- **Exposição.** Dividir os passos com faixa ativa pelo total de passos avaliados.
+- **Efeito no despacho.** Recalcular a primeira ação do MPC sem limites externos, com o mesmo SoC, instante e previsões. Medir a fração de passos em que a diferença supera a tolerância numérica, separando antecipação e janela ativa. Um teto de 20 kW pode não alterar uma carga planejada de 5 kW.
+- **Intervenção.** Registrar a fração de passos ativos em que a verificação física substitui a correção residual pela base equilibrada.
+- **Entrega.** Medir violações na soma de P executado e comparar custo, VUF, tensão e desgaste com A, inclusive após a expiração.
+
+Ajustar a distribuição com dados de treino antes da campanha definitiva. Se poucas janelas alterarem o despacho, revisar horários, intensidade e frequência. Manter A como referência para quantificar qualquer perda de desempenho autônomo.
 
 ## 4. Como preparar o BESS para reutilização
 
@@ -95,11 +151,11 @@ Hoje, chamar `status(local)` com a observação de `observe_controller` antes da
 
 **Teste mínimo de comunicação.** Reproduzir três passos com o mesmo BESS. No primeiro, emitir estado e relatório sem receber mensagem. No segundo, aplicar uma faixa de um passo e correlacionar confirmação e relatório pelo ID. No terceiro, retirar a faixa expirada e verificar que o SoC inicial coincide com o SoC final anterior. Repetir com saturação e conferir o relatório contra o resultado físico.
 
-### Onde implementar
+### Como aplicar os limites
 
-1. No adaptador junto a [BaseController](../../controllers/base.py), receber `limits=None` por padrão. Para a primeira versão, propor `p_min_kw ≤ 0 ≤ p_max_kw` no terminal CA do BESS, total trifásico por passo. Isso permite limitar carga e descarga sem exigir despacho obrigatório.
-2. No [MPC econômico](../../controllers/mpc/node_cost.py), intersectar os limites físicos com a faixa nos passos conhecidos e cobertos do horizonte. Preservar as equações de energia e eficiência. Propagar a faixa também no cálculo da base do [coletor residual](../../controllers/residual_sac/collector.py), sem mudar as entradas do ator.
-3. Antes do envio, conferir P/Q, SoC e a potência total prevista após saturação. Se necessário, reduzir a correção até uma ação viável ou usar a base viável. Se não houver solução, preservar a segurança física e registrar a incompatibilidade. Em [compare_grid](../../tools/compare_grid.py), medir o desvio sobre a execução real nos terminais.
+1. Chamar `policy.set_limits(mensagem)` no MPC econômico ou na política residual de [compare_grid](../../tools/compare_grid.py). No treinamento residual, usar `trainer.mpc.set_limits(mensagem)` após `prepare()` e antes de calcular as observações. A agenda é comum às simulações paralelas. O SAC isolado continua sem suporte a limites externos.
+2. Usar `p_min_kw ≤ 0 ≤ p_max_kw` no terminal CA do BESS. Cada passo com início em `[start, start + steps × step_s)` recebe a restrição. Informar fuso horário e alinhar o início à malha de simulação. O padrão é 900 s. IDs diferentes acumulam restrições por interseção. Reutilizar o mesmo ID substitui sua janela, inclusive o ID implícito `default`. Para limpar a agenda, usar `set_limits(None)`.
+3. O MPC restringe carga e descarga em todo o horizonte conhecido. A observação do SAC residual mantém a potência base. Se o modelo físico prever que a soma de P após saturação sairá da faixa, o controlador usa a base equilibrada com Q nulo naquele passo. O [teste de despacho](../../tests/test_dispatch_metrics.py) cobre esse caso.
 
 ### Exemplo de C para B4
 

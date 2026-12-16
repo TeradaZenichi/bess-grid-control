@@ -1,11 +1,13 @@
 import json
 import unittest
 
+import numpy as np
+import pandas as pd
 from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, PhaseAction, TotalAction
 from powerflow_torch_environment import MicrogridEnv as TorchEnv, NamedEnvironment
 
 from controllers.base import ROOT
-from controllers.mpc.node_cost import NodeCostMPC
+from controllers.mpc.node_cost import NodeCostMPC, plan
 from controllers.sac.controller import SACController
 from tests.test_sac_observation import SCALING, sample
 
@@ -24,8 +26,29 @@ class ControllerMessagesTest(unittest.TestCase):
                 self.assertAlmostEqual(status["available_cell_kwh"], (soc - .1) * 100)
                 self.assertAlmostEqual(status["feasible_p_min_kw"], lo)
                 self.assertAlmostEqual(status["feasible_p_max_kw"], hi)
-            with self.assertRaises(NotImplementedError):
-                policy.set_limits({"p_max_kw": 10})
+        with self.assertRaises(NotImplementedError):
+            SACController(BESS, scaling=SCALING).set_limits({"p_max_kw": 10})
+
+    def test_mpc_windows(self):
+        policy = NodeCostMPC(BESS)
+        times = pd.date_range(sample()["timestamp"], periods=4, freq="15min")
+        window = dict(start=times[1].isoformat(), steps=2, p_min_kw=-7, p_max_kw=10, id="a")
+        policy.set_limits(window)
+        policy.set_limits(window | dict(start=times[2], steps=1, p_max_kw=3, id="b"))
+        with self.assertRaises(ValueError):
+            policy.set_limits(window | dict(p_min_kw=1))
+        self.assertEqual(policy.status(sample(2))["limits_ids"], ["a", "b"])
+        self.assertEqual(policy.status(sample(2))["feasible_p_max_kw"], 3)
+        self.assertEqual(policy.status(sample(3))["limits_ids"], [])
+
+        def solve(price):
+            return plan(np.full(4, 60.), np.full(4, price), np.zeros(4), 60., BESS, .25, .17,
+                        policy.config.degradation, policy.horizon_limits(times))
+
+        np.testing.assert_allclose(solve(.01), [40, 10, 3, 40])
+        np.testing.assert_allclose(solve(.6), [-40, -7, -7, -40])
+        policy.set_limits(None)
+        np.testing.assert_allclose(solve(.01), [40] * 4)
 
     def test_report_uses_executed_phases(self):
         policy = NodeCostMPC(BESS)
@@ -44,3 +67,6 @@ class ControllerMessagesTest(unittest.TestCase):
                 self.assertAlmostEqual(report["executed_q_inj_kvar"]["c"], 0 if saturated else -1)
                 self.assertEqual(report["soc_end_frac"], info["executed_action"]["bess"]["b1"]["soc_after_frac"])
                 json.dumps(report)
+            policy.set_limits(dict(start=start, steps=1, p_min_kw=-40, p_max_kw=10))
+            self.assertAlmostEqual(policy.report(info)["violation_kw"], 30)
+            policy.set_limits(None)
