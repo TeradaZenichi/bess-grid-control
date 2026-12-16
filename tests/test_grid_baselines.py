@@ -3,7 +3,8 @@ import unittest
 
 import numpy as np
 import torch
-from powerflow_torch_environment import MicrogridEnv, TensorAction, load_case
+from opendss_environment.elements import BESS as DSSBESS, BESSConfig
+from powerflow_torch_environment import MicrogridEnv, TensorAction, elements, load_case
 
 from controllers import rules
 from controllers.mpc import grid
@@ -38,7 +39,7 @@ class RulesTest(unittest.TestCase):
 
 class PhaseTransferTest(unittest.TestCase):
     def test_power_moved_between_phases_pays_only_the_inverter(self):
-        case = load_case(ROOT / "data/switzerland/5bus_v2/config.json")
+        case = load_case(ROOT / "data/switzerland/5bus_v3/config.json")
         bess = case.bess[0].config
         env = MicrogridEnv(case, num_envs=1, device="cpu", dtype=torch.float64,
                            controllers={"b": {"devices": {"bess": ["b1"]}, "weights": {"throughput": 1.0}}})
@@ -49,6 +50,30 @@ class PhaseTransferTest(unittest.TestCase):
         loss = 2 * (1 - bess["inverter_efficiency"]) * 10.0  # kW, two conversions of the 10 kW moved
         self.assertAlmostEqual(float(obs.bess_soc[0, 0]), 0.5 - loss * case.dt_h / bess["e_cap_kwh"], places=9)
         self.assertAlmostEqual(-float(info["rewards"]["terms"]["b"]["throughput"][0]), loss * case.dt_h, places=6)
+
+    def test_torch_and_opendss_batteries_agree_and_conserve_energy(self):
+        """Random per-phase commands at random SoC (fixed seed): same execution in both models, balance below 1e-8 kWh."""
+        config = load_case(ROOT / "data/switzerland/5bus_v3/config.json").bess[0].config
+        torch_bess = elements.BESS([config], [[True] * 3], device="cpu", dtype=torch.float64)
+        rng, dt = np.random.default_rng(0), 0.25
+        socs = np.concatenate(([0.1, 0.1, 1.0, 1.0], rng.uniform(0.1, 1.0, 196)))
+        p_request = rng.uniform(-25, 25, (200, 3))
+        q_request = rng.uniform(-20, 20, (200, 3)) * (rng.random((200, 1)) < 0.5)
+        p_request[:4] = [[10.2, -10.0, 0.0], [12.0, -11.0, 0.5], [-10.0, 10.2, 0.0], [20.0, -5.0, -5.0]]  # at the SoC limits
+        point = torch_bess.operate(torch.tensor(socs), torch.tensor(p_request), torch.tensor(q_request), dt)
+        p, loss, soc = point.active_kw.numpy(), point.inverter_loss_kw.numpy(), point.soc.numpy()
+        net = p.sum(axis=1)
+        stored = (config["eta_charge"] * net.clip(0) - (-net).clip(0) / config["eta_discharge"] - loss) * dt
+        np.testing.assert_array_less(np.abs((soc - socs) * config["e_cap_kwh"] - stored), 1e-8)
+        self.assertTrue(((soc >= config["soc_min_frac"]) & (soc <= config["soc_max_frac"])).all())
+        np.testing.assert_array_less(np.hypot(p, point.reactive_kvar.numpy()), config["s_max_kva"] / 3 + 1e-9)
+        fields = {name: config[name] for name in BESSConfig.__dataclass_fields__ if name in config}
+        for lane in range(len(socs)):
+            bess = DSSBESS(BESSConfig(**fields | {"phases": tuple(config["phases"]), "soc_init_frac": float(socs[lane])}))
+            dss_p, dss_q = bess.operate_phases(dict(zip("abc", p_request[lane])), dict(zip("abc", q_request[lane])), dt)
+            np.testing.assert_allclose(list(dss_p.values()), p[lane], atol=1e-9)
+            np.testing.assert_allclose(list(dss_q.values()), point.reactive_kvar[lane].numpy(), atol=1e-9)
+            self.assertAlmostEqual(bess.soc, soc[lane], places=12)
 
 
 class GridPlanTest(unittest.TestCase):

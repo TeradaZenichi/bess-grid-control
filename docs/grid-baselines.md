@@ -33,6 +33,14 @@ earlier model, which charged and discharged the cells for the moved power (effic
 and cycle wear on it): the balancing rule without SoC holding cost about 510 CHF more than
 the idle battery over the validation weeks, against 139 now with SoC holding. Same model in the Torch and OpenDSS environments.
 
+Losses are paid from the energy above the minimum SoC plus the net charge after efficiency. When
+they exceed it, the transfer shrinks by the ratio available/losses and Q by its square root (the
+Q loss is quadratic), while the net power is kept; the energy limits then apply to the net part
+only. Before this fix (2026-12-15) all active powers shrank together, which also cut the net charge
+that pays the losses: at the minimum SoC, b1 with [10.2, -10, 0] kW executed [3.876, -3.8, 0] kW
+with 0.19 kW of losses and a constant SoC (0.029 kWh unaccounted per step); now [4.0, -3.8, 0] kW and
+an exact balance (tests below 1e-8 kWh per step, both models agree on random commands).
+
 ## Metrics
 
 Closed loop in the Torch environment (exact three-phase power flow), validation weeks of
@@ -45,6 +53,7 @@ Closed loop in the Torch environment (exact three-phase power flow), validation 
 | VUF excess | $\sum_t \sum_b \max(\mathrm{VUF}_b - 2, 0)\,\Delta t$ (%·h), $\mathrm{VUF}_b = 100\,\lvert V^-_b\rvert / \lvert V^+_b\rvert$, and the share of steps above 2 % |
 | Overload | $\sum_t \max(\max_j \lvert I_j\rvert / I_{rated} - 1, 0)\,\Delta t$ at the T4 LV terminal, hours above rating, peak loading |
 | Phase spread | share of steps and peak of $\max_j S_j - \min_j S_j$, $S_j = \sqrt{p_j^2 + q_j^2}$, above 4.6 kVA |
+| Dispatch | net power of the base controller (the economic MPC of a residual SAC, else the request), requested and executed: construction error $\lvert P^{req} - P^{base}\rvert$ and environment deviation $\lvert P^{exe} - P^{req}\rvert$ (mean and max kW, kWh), mean per-phase deviation, share of steps with a phase limited (P or Q off the request by more than `SATURATION_KW` = 1e-6), energy moved between phases and its losses, Q losses (kWh) |
 
 The 4.6 kVA phase spread is the VDE-AR-N 4105 limit for German LV installations. It is
 reported, not enforced: it is a local rule written for installations that cause
@@ -168,11 +177,12 @@ idle signals estimated from the edge:
 
 - Inputs, at each step: busbar voltage magnitudes (3) and negative sequence (2) and T4 meter
   currents per phase (6, real and imaginary parts over the rating), measured at the start of the
-  step and over the intervals 1, 2 and 5 steps before, plus the calendar (6).
+  step and over the intervals 1, 2 and 5 steps before (before the series start: the edge measured at
+  its start, never the realization of the step), plus the calendar (6).
 - Outputs: the idle signals over the step (node voltages, negative sequence, meter currents) in
   one MLP (two hidden layers of 128, ReLU, Adam 1e-3, 60 epochs, batch 256), fitted on the
   training windows of 2023 with the idle battery (cached in
-  `results/<case>/cache/grid_edge_estimator_<id>.pt`).
+  `results/<case>/cache/v2/grid_edge_estimator_<id>.pt`).
 - The measured edge includes the BESS effect, which is removed with the constant sensitivities
   and the command held: idle edge ≈ measured edge − $J_{edge}\,u_{t-1}$. The estimate fills the
   current step and the history of the `similar_days` forecast. History before the window start is
@@ -192,19 +202,32 @@ not from seeing only the edge.
 
 ## Residual SAC
 
-`controllers/sac/residual.py` (`reward_term` `unbalance`, `residual` true). The economic MPC sets
-the net power $P^{MPC}$ and the actor output $a \in [-1, 1]^6$ corrects each phase:
+Own controller in `controllers/residual_sac/` (built on the SAC of `controllers/sac/`; config
+`controllers/residual_sac/config.json`, train with `python -m controllers.residual_sac`, results in
+`results/<case>/unbalance/residual_sac/`). The economic MPC sets the net power $P^{MPC}$ and the actor
+output $a \in [-1, 1]^6$ corrects each phase:
 
-$$p_j = \frac{P^{MPC}}{3} + \lambda\,\tfrac{40}{3}\,(a^p_j - \bar a^p), \qquad q_j = \lambda\,16.7\,a^q_j$$
+$$p_j = \frac{P^{MPC}}{3} + \rho\,\tfrac{40}{3}\,(a^p_j - \bar a^p), \qquad q_j = \rho\,16.7\,a^q_j$$
 
-- The correction of $p$ sums to zero, so the arbitrage stays with the MPC; $\lambda$ is
-  `RESIDUAL` (0.5 in `residual_v1`, 1.0 in `residual_v2`).
+- The correction of $p$ sums to zero, so the arbitrage stays with the MPC; $\rho$ is
+  `residual` in the config (0.5 in `residual_v1`, 1.0 in `residual_v2`).
 - Reward: −100 CHF per %·h of VUF above 2 %, battery wear, and the stored energy the correction
-  loses, at the mean buy price; scaled by 1/25. No voltage or overload term.
+  loses, at the mean buy price; scaled by 1/25.
 - Immediate reward only ($\gamma = 0$), the last actor layer starts near zero (the MPC alone), and
-  the MPC power is observed. Edge observation only.
-- Training uses the MPC schedule replayed on the node load; the evaluation runs the MPC live on
-  the actual SoC. 80 episodes, one seed, about 1 h on the laptop.
+  the MPC power is observed (`base_p_scaled`, 81 features). Edge observation only.
+- The MPC runs live on the SoC of each lane in training and evaluation (`ResidualCollector`), so it
+  follows the corrections; about 10 ms per MPC step.
+- Variants (`variant` in the config): `residual` (unbalance only) and `cmdp` (voltage excess as a
+  constraint: a Lagrange multiplier $\lambda \leftarrow \max(0, \lambda + \alpha(\bar\varepsilon^V - B^V))$,
+  `initial_multiplier` 1000 CHF/pu·h and `multiplier_lr` $\alpha$ = 2500, rises while the mean excess
+  of the active training lanes exceeds the budget; validation keeps the fixed weight 1000). The
+  budget `voltage_budget` is the voltage excess of the economic MPC alone on the validation weeks,
+  per active step, and names its case (the trainer refuses another case): 5bus_v3, 3.0957 pu·h / 8064
+  = 3.839e-4 pu·h per step (2026-12-15, after the energy and causality fixes; the 5bus_v2 pilots used
+  4.31 / 8064). Each training row logs the multiplier, budget, mean excess and their gap.
+- `residual_v1` and `residual_v2` (results below) were trained in `controllers/sac/residual.py` on an
+  MPC schedule replayed on the node load from the initial SoC (code in commit 01f307a); 80 episodes,
+  one seed, about 1 h on the laptop.
 
 Residual RL follows Bouchkati et al. (2025, arXiv 2506.19353) and Liu et al. (2024,
 arXiv 2408.06790).

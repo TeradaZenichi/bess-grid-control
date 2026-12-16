@@ -67,7 +67,7 @@ class TrainingEpisodesTest(unittest.TestCase):
                 result = trainer.train()
                 self.assertEqual(result["status"], "episodes_ready")
                 self.assertIsNone(result["score"])
-                self.assertEqual(result["input_size"], 328 if architecture == "mlp" else 81)
+                self.assertEqual(result["input_size"], 324 if architecture == "mlp" else 80)
                 self.assertEqual(result["action_size"], 1)
                 self.assertEqual(trainer.validator.count, 12)
                 self.assertEqual(trainer.replay.first.total, 0)

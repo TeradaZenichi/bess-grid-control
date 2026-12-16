@@ -1,33 +1,27 @@
-"""Residual SAC that corrects the economic MPC to keep the node unbalance below its limit.
-
-The MPC sets the net power (energy arbitrage over the day); the actor only moves power between the phases
-(zero sum) and sets Q, at most RESIDUAL of the phase range, from the observation plus the MPC power
-(residual RL: Bouchkati et al. 2025, arXiv 2506.19353; Liu et al. 2024, arXiv 2408.06790).
-"""
+"""Residual SAC trainer for the node unbalance, on top of the economic MPC run live (ResidualCollector)."""
 import torch
 
 from ..base import Config as ControllerConfig
-from ..mpc.replay import base_schedule
-from .train import SACTrainer, terminal_settlement
+from ..mpc.grid import EconomicMPC
+from ..sac.train import SACTrainer, terminal_settlement
+from .collector import FEATURE_NAMES, ResidualCollector
 
 
 class ResidualSAC(SACTrainer):
     """Reward: VUF above vuf_max_pct at the node buses (grid MPC weight, CHF per %.h), battery wear, and the stored
     energy the correction loses (transfer and reactive losses) at the mean buy price. The correction acts within
-    the step, so the critic sees the immediate reward only (GAMMA = 0)."""
+    the step, so the critic sees the immediate reward only (gamma 0 in config.json). The correction reaches at most
+    `residual` (config.json) of the phase range (residual_v1 used 0.5)."""
 
     ACTION_MODE = "per_phase"
-    RESIDUAL = 1.0  # residual_v1 used 0.5
-    GAMMA = 0.0
+    FEATURES = FEATURE_NAMES
+    COLLECTOR = ResidualCollector
     REWARD_SCALE = 1 / 25  # 1 %.step of VUF excess, as in UnbalanceSAC
     INITIAL_WEIGHT = 1e-3  # last actor layer: the actor starts at a zero correction (the MPC alone)
 
     def prepare(self):
-        self.config.gamma = self.GAMMA
-        settings = ControllerConfig.controller("mpc")
-        self.bess = next(item.config for item in self.case.bess if item.id == self.config.bess_id)
-        self.power, self.soc = base_schedule(self.case, self.bess, vars(settings), self.config.observation_timezone)
         sizes = super().prepare()
+        self.mpc = EconomicMPC(self.case, self.bess, {})
         last, half = self.actor.network[-1], sizes[1]
         with torch.no_grad():
             last.weight[:half].uniform_(-self.INITIAL_WEIGHT, self.INITIAL_WEIGHT)
@@ -43,12 +37,6 @@ class ResidualSAC(SACTrainer):
         scope["weights"] |= {"unbalance": grid["weights"]["unbalance"] * self.case.dt_h}
         scope["parameters"] |= {"unbalance": {"maximum_pct": grid["vuf_max_pct"]}}
         return scopes
-
-    def base(self):
-        return self.power
-
-    def initial_soc(self, lanes):
-        return {lane: float(self.soc[window["start_step"]]) for lane, window in lanes.items()}
 
     def reward(self, collector, rewards, before, after, ended):
         bess, target = self.bess, collector.target

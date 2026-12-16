@@ -22,7 +22,6 @@ FEATURE_NAMES = (
     *(f"{period}_{fn}" for period in ("day", "week", "year") for fn in ("sin", "cos")),
     *(f"buy_price_{hour}h_ahead_scaled" for hour in range(1, 25)),
     *(f"node_load_{hour}h_ahead_scaled" for hour in range(1, 25)),  # MPC forecast, hourly means / meter kVA
-    "base_p_scaled",  # base power of a residual actor / BESS kVA (zero without one)
 )
 
 
@@ -111,7 +110,7 @@ class LocalObservation:
             *imported, loading / 100,
             [self.scaling.vuf(100 * abs(negative) / abs(positive)), state["soc_before_frac"]],
             *previous, self.scaling.price(prices), self._calendar(timestamp), self.scaling.price(ahead),
-            loads.reshape(24, -1).mean(axis=1) / self.scaling.meter_s_kva, [0.0],
+            loads.reshape(24, -1).mean(axis=1) / self.scaling.meter_s_kva,
         ), dtype=np.float32)
 
     def _calendar(self, timestamp):

@@ -10,7 +10,7 @@ from powerflow_torch_environment import load_case
 from controllers.base import Config as ControllerConfig
 from controllers.episodes import split_episodes
 from controllers.mpc.forecast import METHODS, forecast
-from controllers.mpc.replay import current_load, node_load, run
+from controllers.mpc.replay import current_load, measured_load, node_load, run
 from controllers.sac import Config
 
 
@@ -48,7 +48,8 @@ if __name__ == "__main__":
     settings["forecast_days"] = settings["forecast_days"] or 4
 
     # 2. Terminal price on the training windows.
-    costs = {price: total(episodes, load, prices, weekdays, bess, dt, settings | {"terminal_price": price}, current=current)
+    costs = {price: total(episodes, load, prices, weekdays, bess, dt, settings | {"terminal_price": price},
+                   current=current, first=measured_load(case, bess)[0])
              for price in TERMINAL_PRICES}
     print("Training cost by terminal price:", {price: round(cost, 2) for price, cost in costs.items()})
     settings["terminal_price"] = min(costs, key=costs.get)

@@ -39,7 +39,7 @@ merges `controllers/config.json`, the controller's own `config.json` and per-run
 overrides. `controller_type` (`mpc` or `sac`) is read at import.
 
 - `case_path`: case `config.json` (`data/switzerland/5bus` first experiment,
-  `data/switzerland/5bus_v2` paper case).
+  `data/switzerland/5bus_v3` paper case, `5bus_v2` its unity power factor version).
 - `bess_id`, `bus`, `extra_features`: controlled device and local observation scope.
 - `reward_term`: objective (`node_cost`).
 - `degradation`: battery wear cost, in every objective (below).
@@ -47,7 +47,7 @@ overrides. `controller_type` (`mpc` or `sac`) is read at import.
 
 Results: `results/<case>/<objective>/<agent>/<run>/<architecture>/seed_<n>`
 (`Config.output_path`); Optuna studies in `results/<case>/<objective>/sac/optuna/`,
-comparisons in `results/<case>/<objective>/comparisons/`, caches in `results/<case>/cache/`.
+comparisons in `results/<case>/<objective>/comparisons/`, caches in `results/<case>/cache/<version>/` (`controllers.base.CACHE_VERSION`, now `v2`: causal forecasts; older caches are kept).
 
 ## Objective and degradation cost
 
@@ -66,7 +66,7 @@ The objective of every controller is the node energy cost plus the battery wear:
 Both wear terms are linear: the MPC LP and its replay stay exact. In the Torch
 environment they are the reward terms `throughput` and `soc_reserve`
 (`controllers.base.wear_terms`). Sources and calibration in
-[5bus_v2/SOURCES.md](../data/switzerland/5bus_v2/SOURCES.md).
+[5bus_v3/SOURCES.md](../data/switzerland/5bus_v3/SOURCES.md).
 
 ## MPC
 

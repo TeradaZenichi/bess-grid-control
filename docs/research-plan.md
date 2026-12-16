@@ -1,6 +1,6 @@
 # BESS Grid Control
 
-Historical research plan. For current results, see [experiments/](../experiments/).
+Historical research plan. See the [current BESS paper plan](papers/j1-bess.md), the [five-paper roadmap](papers/README.md) and [completed experiments](../experiments/).
 
 **Reinforcement Learning for Three-Phase Battery Energy Storage Systems in Active Distribution Networks**
 

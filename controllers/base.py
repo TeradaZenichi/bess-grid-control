@@ -20,6 +20,14 @@ def case_folder(case_path, root=None):
     return (Path(root) if root is not None else ROOT / "results") / name
 
 
+CACHE_VERSION = "v2"  # causal forecasts and edge estimator (2026-12-15); earlier caches stay in cache/
+
+
+def cache_folder(case_path):
+    """results/<case>/cache/<CACHE_VERSION>: readers and writers of one code version (older caches are kept)."""
+    return case_folder(case_path) / "cache" / CACHE_VERSION
+
+
 def node_scope(bess_bus, buses):
     """Node cost at the BESS transformer meter: its busbar and the feeder nodes behind it, settled as one meter.
 

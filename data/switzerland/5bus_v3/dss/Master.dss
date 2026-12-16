@@ -1,0 +1,38 @@
+! Weak feeder: total line impedances with Length=1.
+Clear
+Set DefaultBaseFrequency=50
+New Circuit.case5 phases=3 bus1=bus_001 basekV=11 pu=1.02 frequency=50
+
+New Line.line_001_002 phases=3 bus1=bus_001 bus2=bus_002 length=1 units=none R1=6.0 X1=12.0 R0=6.0 X0=12.0 C1=0 C0=0 NormAmps=78.7295821622217
+New Line.line_002_003 phases=3 bus1=bus_002 bus2=bus_003 length=1 units=none R1=12.0 X1=18.0 R0=12.0 X0=18.0 C1=0 C0=0 NormAmps=52.4863881081478
+New Line.line_003_004 phases=3 bus1=bus_003 bus2=bus_004 length=1 units=none R1=14.4 X1=19.2 R0=14.4 X0=19.2 C1=0 C0=0 NormAmps=31.4918328648887
+New Line.line_002_005 phases=3 bus1=bus_002 bus2=bus_005 length=1 units=none R1=12.0 X1=15.6 R0=12.0 X0=15.6 C1=0 C0=0 NormAmps=41.9891104865182
+
+! Synthetic distribution transformers: grounded LV neutral, fixed taps, Dy11.
+New XfmrCode.distribution phases=3 windings=2 conns=[delta wye] kVs=[11 0.381051177665153]
+~ %Rs=[0.5 0.5] XHL=4 %noloadloss=0.1 %imag=0.5
+New Transformer.t2 XfmrCode=distribution buses=[bus_002.1.2.3 bus_002_lv.1.2.3.0] kVAs=[400 400] normhkVA=400 LeadLag=Euro
+New Transformer.t3 XfmrCode=distribution buses=[bus_003.1.2.3 bus_003_lv.1.2.3.0] kVAs=[250 250] normhkVA=250 LeadLag=Euro
+New Transformer.t4 XfmrCode=distribution buses=[bus_004.1.2.3 bus_004_lv.1.2.3.0] kVAs=[125 125] normhkVA=125 LeadLag=Euro
+New Transformer.t5 XfmrCode=distribution buses=[bus_005.1.2.3 bus_005_lv.1.2.3.0] kVAs=[250 250] normhkVA=250 LeadLag=Euro
+
+! LV feeders
+New Line.cable_002_f1n1 phases=3 bus1=bus_002_lv bus2=bus_002_f1n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_002_f1n2 phases=3 bus1=bus_002_f1n1 bus2=bus_002_f1n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_002_f2n1 phases=3 bus1=bus_002_lv bus2=bus_002_f2n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_002_f2n2 phases=3 bus1=bus_002_f2n1 bus2=bus_002_f2n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_003_f1n1 phases=3 bus1=bus_003_lv bus2=bus_003_f1n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_003_f1n2 phases=3 bus1=bus_003_f1n1 bus2=bus_003_f1n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_003_f2n1 phases=3 bus1=bus_003_lv bus2=bus_003_f2n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_003_f2n2 phases=3 bus1=bus_003_f2n1 bus2=bus_003_f2n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_004_f1n1 phases=3 bus1=bus_004_lv bus2=bus_004_f1n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_004_f1n2 phases=3 bus1=bus_004_f1n1 bus2=bus_004_f1n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_004_f2n1 phases=3 bus1=bus_004_lv bus2=bus_004_f2n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_004_f2n2 phases=3 bus1=bus_004_f2n1 bus2=bus_004_f2n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_005_f1n1 phases=3 bus1=bus_005_lv bus2=bus_005_f1n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_005_f1n2 phases=3 bus1=bus_005_f1n1 bus2=bus_005_f1n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_005_f2n1 phases=3 bus1=bus_005_lv bus2=bus_005_f2n1 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+New Line.cable_005_f2n2 phases=3 bus1=bus_005_f2n1 bus2=bus_005_f2n2 length=1 units=none R1=0.030900 X1=0.012000 R0=0.123600 X0=0.048000 C1=0 C0=0 NormAmps=275.0
+
+Set VoltageBases=[11 0.381051177665153]
+CalcVoltageBases

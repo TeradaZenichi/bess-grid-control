@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class NodeScopeTest(unittest.TestCase):
     def test_node_meter_covers_the_feeders_and_settles_once(self):
-        case = load_case(ROOT / "data/switzerland/5bus_v2/config.json")
+        case = load_case(ROOT / "data/switzerland/5bus_v3/config.json")
         scope = node_scope("bus_004_lv", (node.rsplit(".", 1)[0] for node in case.network.nodes))
         self.assertEqual(scope["buses"], ["bus_004_lv", "bus_004_f1n1", "bus_004_f1n2", "bus_004_f2n1", "bus_004_f2n2"])
         split = scope | {"parameters": {}}

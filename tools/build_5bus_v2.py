@@ -1,6 +1,7 @@
-"""Build the 5bus_v2 case: LV feeders with houses spread along them, rooftop PV per house.
+"""Build the 5bus_v2 family of cases: LV feeders with houses spread along them, rooftop PV per house.
 
-Run from the repository root:  python -m tools.build_5bus_v2
+Run from the repository root:  python -m tools.build_5bus_v2  (writes 5bus_v3; 5bus_v2 is
+build(folder, mv_power_factor=1.0)).
 Network: the 5-bus MV feeder and transformers of `switzerland/5bus`, with
 - the substation regulated at SOURCE_PU (on-load tap changer) and 50 Hz;
 - FEEDERS LV feeders per transformer, each made of cable segments SEGMENTS_M; the houses
@@ -10,7 +11,8 @@ Network: the 5-bus MV feeder and transformers of `switzerland/5bus`, with
 The node demand (aggregated per phase in the demand file) is split over the feeder nodes in
 proportion to their houses. Rooftop PV: a share of the houses has PV, sized uniformly in
 PV_KWP; systems up to SINGLE_PHASE_KVA are single-phase on a random phase, larger ones
-three-phase. PV per kWp from ERA5 weather and the ewz tariff come from tools.build_profiles.
+three-phase. The MV PV runs at a fixed power factor (negative: absorbs reactive power).
+PV per kWp from ERA5 weather and the ewz tariff come from tools.build_profiles.
 """
 import json
 from pathlib import Path
@@ -30,6 +32,7 @@ FAST_CHARGER_KW = 50.0
 PV_KWP = (3.0, 12.0)
 SINGLE_PHASE_KVA = 3.6
 MV_PV_KWP = 600.0
+MV_POWER_FACTOR = -0.95  # absorbs Q, as Swiss DSOs may require (cos phi 0.95); 5bus_v2 ran at 1.0
 ADOPTION = 0.9  # high-PV scenario: daytime overvoltage at the BESS node
 INVERTER_EFFICIENCY = 0.975  # per conversion, power moved between phases (AC -> DC -> AC); typical 97-98 %
 T4_KVA = 125.0  # small rural transformer: occasional overload at the BESS node
@@ -40,7 +43,7 @@ def feeder_nodes(bus):
     return [f"{bus}_f{f}n{n}" for f in range(1, FEEDERS + 1) for n in range(1, len(SEGMENTS_M) + 1)]
 
 
-def build(folder, segments_m=SEGMENTS_M, adoption=ADOPTION, mv_pv_kwp=MV_PV_KWP, source_pu=SOURCE_PU, seed=SEED,
+def build(folder, segments_m=SEGMENTS_M, adoption=ADOPTION, mv_pv_kwp=MV_PV_KWP, mv_power_factor=MV_POWER_FACTOR, source_pu=SOURCE_PU, seed=SEED,
           t4_kva=T4_KVA, houses_004=HOUSES["bus_004"]):
     """houses_004 scales the bus_004 demand (aggregated profile x houses / 13) and its rooftop PV."""
     folder = Path(folder)
@@ -70,7 +73,7 @@ def build(folder, segments_m=SEGMENTS_M, adoption=ADOPTION, mv_pv_kwp=MV_PV_KWP,
     houses = {bus: dict(zip(feeder_nodes(bus), np.array_split(np.arange(n), FEEDERS * len(segments_m))))
               for bus, n in count.items()}
     config = json.loads((SOURCE / "config.json").read_text(encoding="utf-8"))
-    config["name"] = "case5_v2"
+    config["name"] = f"case5_{folder.name.removeprefix('5bus_')}"
     config["files"] = {"demand": str(up / "5bus/unbalanced_demand.csv"), "prices": str(up / "prices/ewz_2023_2024.csv"),
                        "devices": "devices.json", "pv": "pv.csv", "ev_sessions": str(up / "../EV/ev_sessions.csv")}
     config["network"]["master"] = "dss/Master.dss"
@@ -91,7 +94,8 @@ def build(folder, segments_m=SEGMENTS_M, adoption=ADOPTION, mv_pv_kwp=MV_PV_KWP,
     shape = pd.read_csv(ROOT / "data/switzerland/pv/pv_era5_zurich_1kwp.csv")  # python -m tools.build_profiles
     unit = shape["pv_kw_per_kwp"]
     profiles = pd.DataFrame({"timestamp": shape["timestamp"], "pv1_kw": (unit * mv_pv_kwp).round(4)})
-    pv = devices["pv"][0] | {"p_max_kw": mv_pv_kwp, "s_max_kva": mv_pv_kwp, "profile": "pv.csv:pv1_kw"}
+    pv = devices["pv"][0] | {"p_max_kw": mv_pv_kwp, "s_max_kva": round(mv_pv_kwp / abs(mv_power_factor), 1),  # P at full Q
+                              "power_factor": mv_power_factor, "profile": "pv.csv:pv1_kw"}
     devices["pv"], rooftop = [pv], {}
     for bus, nodes in houses.items():
         for node, ids in nodes.items():
@@ -109,13 +113,13 @@ def build(folder, segments_m=SEGMENTS_M, adoption=ADOPTION, mv_pv_kwp=MV_PV_KWP,
                 profiles[f"{name}_{phase}_kw"] = (unit * kwp).round(4)
             profiles[f"{name}_kw"] = profiles[[f"{name}_{phase}_kw" for phase in "abc"]].sum(axis=1)
             devices["pv"].append({**pv, "id": name, "bus": node, "dispatch_mode": "per_phase",
-                                  "p_max_kw": round(phases.sum(), 3), "s_max_kva": round(phases.sum(), 3),
+                                  "p_max_kw": round(phases.sum(), 3), "s_max_kva": round(phases.sum(), 3), "power_factor": 1.0,
                                   "profile": f"pv.csv:{name}_kw",
                                   "phase_profiles": {phase: f"pv.csv:{name}_{phase}_kw" for phase in "abc"}})
-    devices["scenario_note"] = (f"5bus_v2: {FEEDERS} LV feeders per node of {'+'.join(f'{x:.0f}' for x in segments_m)} m, "
+    devices["scenario_note"] = (f"{folder.name}: {FEEDERS} LV feeders per node of {'+'.join(f'{x:.0f}' for x in segments_m)} m, "
                                 f"houses spread over the segment ends, substation at {source_pu} pu, 50 Hz; rooftop PV on "
                                 f"{adoption:.0%} of the houses ({PV_KWP[0]}-{PV_KWP[1]} kWp, single-phase up to {SINGLE_PHASE_KVA} kVA); "
-                                f"MV PV {mv_pv_kwp:.0f} kWp at bus_005; BESS and fast chargers on the transformer busbars; "
+                                f"MV PV {mv_pv_kwp:.0f} kWp at bus_005, power factor {mv_power_factor:g}; BESS and fast chargers on the transformer busbars; "
                                 f"T4 {t4_kva:g} kVA, {houses_004} houses at bus_004 (demand scaled from 13).")
     (folder / "devices.json").write_text(json.dumps(devices, indent=2), encoding="utf-8")
     profiles.to_csv(folder / "pv.csv", index=False)
@@ -123,4 +127,4 @@ def build(folder, segments_m=SEGMENTS_M, adoption=ADOPTION, mv_pv_kwp=MV_PV_KWP,
 
 
 if __name__ == "__main__":
-    print(build(ROOT / "data/switzerland/5bus_v2"))
+    print(build(ROOT / "data/switzerland/5bus_v3"))

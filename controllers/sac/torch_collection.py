@@ -42,18 +42,16 @@ class TorchCollector:
         env.select_observation_branches([meter])
         self.columns = [by_node[node] for node in self.nodes]
         self.ratings = env.sim.diagnostics.ratings[meter, self.columns]
-        self.history = torch.zeros((count, config.history_steps, len(FEATURE_NAMES)), device=env.device)
+        self.history = torch.zeros((count, config.history_steps, len(trainer.FEATURES)), device=env.device)
         self.mask = torch.zeros((count, config.history_steps), dtype=torch.bool, device=env.device)
         calendar = calendar_features(env.case.timestamps, config.observation_timezone)
         self.calendar = torch.as_tensor(calendar, device=env.device, dtype=env.dtype)
         self.low = torch.as_tensor(trainer.actions.low, device=env.device, dtype=env.dtype)
         self.high = torch.as_tensor(trainer.actions.high, device=env.device, dtype=env.dtype)
         self.remaining = [0] * count
-        base = trainer.base()  # residual actor: base power of each step (kW), observed / BESS kVA
-        self.base = None if base is None else torch.as_tensor(base, device=env.device, dtype=env.dtype)
-        self.residual, self.rating = trainer.RESIDUAL, bess.config["s_max_kva"]
 
-    def encode(self, obs, selected, *, clear=False):
+    def features(self, obs):
+        """Features of the current step of every lane (lanes, FEATURES)."""
         env, scaling = self.env, self.scaling
         phasor = obs.voltage_pu[:, self.nodes]
         v = phasor.norm(dim=-1)
@@ -71,14 +69,16 @@ class TorchCollector:
         bess = env.case.bess[self.target]
         previous = (obs.previous_bess_pu[:, self.target] * env.base_kva / (bess.config["s_max_kva"] / len(bess.phases))
                     ).transpose(1, 2).flatten(1)
-        sample = torch.cat((
+        return torch.cat((
             (v - 1) / scaling.voltage_deviation_ref_pu, angle_features, imported, loading,
             vuf[:, None], obs.bess_soc[:, self.target:self.target + 1], previous,
             obs.rates / scaling.price_ref_per_kwh, self.calendar[obs.index],
             self.prices[(obs.index[:, None] + self.ahead).clamp(max=len(self.prices) - 1)] / scaling.price_ref_per_kwh,
             self.forecast[obs.index].to(env.dtype),
-            (self.base[obs.index, None] if self.base is not None else torch.zeros_like(vuf[:, None])) / self.rating,
         ), dim=-1).float()
+
+    def encode(self, obs, selected, *, clear=False):
+        sample = self.features(obs)
         previous_history = torch.zeros_like(self.history) if clear else self.history
         previous_mask = torch.zeros_like(self.mask) if clear else self.mask
         history = torch.cat((previous_history[:, 1:], sample[:, None]), dim=1)
@@ -104,21 +104,11 @@ class TorchCollector:
         self.encode(obs, info["reset"], clear=True)
         return self._states(windows)
 
-    def correct(self, actions, index):
-        """Residual dispatch (lanes, 3, 2) in pu of the network base: the base power split over the phases plus the
-        actor's P moved between phases (zero sum) and its Q, each at most RESIDUAL of the phase range."""
-        p, q = (self.residual * actions.to(self.env.dtype) * (self.high - self.low) / 2).reshape(len(actions), 2, 3).unbind(1)
-        p = p - p.mean(dim=1, keepdim=True) + self.base[index][:, None] / 3 / self.env.base_kva
-        return torch.stack((p, q), dim=-1)
-
-    def step(self, ids, actions):
+    def dispatch(self, lanes, actions, before):
+        """BESS command of every lane in pu of the network base from the actions of the lanes `lanes`."""
         env = self.env
-        lanes = torch.as_tensor(ids, device=env.device)
         dispatch = env.zero_bess.clone()
-        before = env.observe()
-        if self.base is not None:
-            dispatch[lanes[:, None], self.target, self.phases, :] = self.correct(actions, before.index[lanes])
-        elif isinstance(self.actions, ActivePowerActions):
+        if isinstance(self.actions, ActivePowerActions):
             p = actions[:, 0].to(env.dtype) * (self.actions.rating / env.base_kva / len(self.phases))
             dispatch[lanes[:, None], self.target, self.phases, 0] = p[:, None]
         else:
@@ -127,7 +117,14 @@ class TorchCollector:
             if len(self.low) == 2:
                 dispatch[lanes[:, None], self.target, self.phases, :] = values[:, None] / len(self.phases)
             else:
-                dispatch[lanes[:, None], self.target, self.phases, :] = values.reshape(len(ids), 2, 3).transpose(1, 2)
+                dispatch[lanes[:, None], self.target, self.phases, :] = values.reshape(len(lanes), 2, 3).transpose(1, 2)
+        return dispatch
+
+    def step(self, ids, actions):
+        env = self.env
+        lanes = torch.as_tensor(ids, device=env.device)
+        before = env.observe()
+        dispatch = self.dispatch(lanes, actions, before)
         observation, _, terminated, failed, info = env.step(TensorAction(bess=dispatch), full_info=False)
         if failed[lanes].any():
             raise RuntimeError("The Torch environment produced an invalid or nonconvergent transition")

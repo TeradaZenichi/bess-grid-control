@@ -32,11 +32,7 @@ def trainer(settings=None):
     """SAC trainer of the configured reward term: its specialist, or the generic trainer."""
     from .node_cost import NodeCostSAC
     from .train import SACTrainer
-    from .residual import ResidualSAC
-    from .residual_cmdp import ConstrainedResidualSAC
-    from .residual_live import LiveResidualSAC
     from .unbalance import UnbalanceSAC
     config = Config(settings)
-    residual = {"live": LiveResidualSAC, "cmdp": ConstrainedResidualSAC}.get(config.residual, ResidualSAC)
-    specialists = {"node_cost": NodeCostSAC, "unbalance": residual if config.residual else UnbalanceSAC}
+    specialists = {"node_cost": NodeCostSAC, "unbalance": UnbalanceSAC}
     return specialists.get(config.reward_term, SACTrainer)(config)

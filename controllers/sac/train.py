@@ -36,7 +36,7 @@ class SACTrainer:
     """SAC on the batched Torch environment; specialists define the objective through the hooks below."""
 
     ACTION_MODE = None  # None keeps config.action_mode
-    RESIDUAL = None  # per_phase actions as a correction of base(): share of the phase range; None acts alone
+    FEATURES = FEATURE_NAMES  # observation features of one step
     COLLECTOR = TorchCollector  # Torch lanes of training and validation
 
     def __init__(self, config=None):
@@ -79,10 +79,6 @@ class SACTrainer:
                                  "weights": {config.reward_term: 1.0} | weights,
                                  "parameters": node["parameters"] | parameters}}
 
-    def base(self):
-        """Base BESS power (kW, + charge) of each case step that a residual actor corrects."""
-        return None
-
     def initial_soc(self, lanes):
         """SoC of each training lane at reset; lanes left out keep the case value."""
         return {}
@@ -90,6 +86,10 @@ class SACTrainer:
     def reward(self, collector, rewards, before, after, ended):
         """Training reward of one step from the environment reward (one value per lane)."""
         return rewards
+
+    def episode_log(self):
+        """Extra fields of each training episode row (training.jsonl)."""
+        return {}
 
     def settlement(self, soc, buy, sell):
         """Cost added at the end of a validation window."""
@@ -109,7 +109,7 @@ class SACTrainer:
         queues = self.episode_queues(max(1, min(config.num_envs, len(self.episodes), config.num_training_episodes)))
         self.collector = self.COLLECTOR(self, len(queues), scopes, training=True)
         self.validator = self.COLLECTOR(self, len(self.validation), scopes)
-        self.replay = TorchReplayPool(config, len(FEATURE_NAMES), action_size, len(queues), device=self.device)
+        self.replay = TorchReplayPool(config, len(self.FEATURES), action_size, len(queues), device=self.device)
 
         self.checkpoint, self.best = output / "actor.pt", None
         pending, validated_version = None, 0
@@ -120,6 +120,7 @@ class SACTrainer:
             for episode, (row, version) in enumerate(tqdm(rows, total=config.num_training_episodes,
                                                           desc="Train episodes"), 1):
                 row["episode"] = episode
+                row |= self.episode_log()
                 with (output / "training.jsonl").open("a", encoding="utf-8") as stream:
                     stream.write(json.dumps(row, allow_nan=False) + "\n")
                 if self.prune:
@@ -159,7 +160,7 @@ class SACTrainer:
         config.action_mode = self.ACTION_MODE or config.action_mode
         self.actions = bess_actions(self.bess, self.scaling.s_base_kva, config)
         action_size = self.actions.action_space.shape[0]
-        input_size = config.history_steps * (len(FEATURE_NAMES) + 1) if config.flatten else len(FEATURE_NAMES)
+        input_size = config.history_steps * (len(self.FEATURES) + 1) if config.flatten else len(self.FEATURES)
         self.architecture(input_size, action_size)
         return input_size, action_size, self.scopes()
 
