@@ -58,6 +58,12 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, check
                               index=pd.to_datetime(env.data["timestamps"], utc=True))
         for policy in policies:
             if hasattr(policy, "observations"):
+                from powerflow_torch_environment import load_case
+                from controllers.mpc.replay import node_forecast
+                case = load_case(config.case_path)
+                loads = node_forecast(case, policy.parameters, vars(Config.controller("mpc")), config.observation_timezone)
+                policy.observations.node_forecast = pd.DataFrame(loads, index=case.timestamps)
+                prices = pd.DataFrame(case.prices, index=case.timestamps, columns=["buy", "sell"])
                 policy.observations.prices = prices["buy"]
             if hasattr(policy, "prices"):
                 policy.prices = prices

@@ -1,6 +1,6 @@
 # Coordenação hierárquica — evidências e plano experimental
 
-15/12/2026 · [Contrato proposto](hierarchical-control.md) · [Treinamento, conflitos e LLMs](hierarchical-training.md) · [Controladores](controllers.md) · [Referências de rede](grid-baselines.md)
+16/12/2026 · [Contrato proposto](hierarchical-control.md) · [Treinamento, conflitos e LLMs](hierarchical-training.md) · [Controladores](controllers.md) · [Referências de rede](grid-baselines.md)
 
 **Pergunta central.** Quanta informação sobre flexibilidade precisa subir na hierarquia para que uma diretiva simples produza o serviço desejado no medidor certo, sem transferir violações para outras fases, outros nós ou horários futuros?
 
@@ -24,7 +24,7 @@ Esta é uma revisão direcionada para decisões de projeto. Inclui trabalhos pub
 
 ### O que precisa ser defendido como contribuição
 
-A composição hierárquica já possui precedentes. A hipótese a testar é se especialistas locais, usando apenas medições da borda e uma oferta compacta de trajetórias, conseguem alternar serviços mantendo compromissos de energia e qualidade trifásica. É preciso quantificar o ganho em relação a enviar apenas preço ou potência, e o custo de limitar a informação em relação à coordenação centralizada.
+A composição hierárquica já possui precedentes. A hipótese a testar é se agentes autônomos com medições da borda conseguem respeitar limites externos (C) e quanto a negociação de trajetórias (D) acrescenta em energia e qualidade trifásica. É preciso quantificar o ganho em relação a enviar apenas preço ou potência, e o custo de limitar a informação em relação à coordenação centralizada.
 
 ## 2. Plano de implementação por trabalho
 
@@ -41,7 +41,7 @@ A composição hierárquica já possui precedentes. A hipótese a testar é se e
 
 O [índice dos cinco artigos](papers/README.md) apresenta as dependências e delimita as contribuições. Os desenhos experimentais e critérios de conclusão ficam em arquivos separados.
 
-- **Neste repositório** — [J1 · BESS trifásica, troca de serviços e preparação para integração](papers/j1-bess.md).
+- **Neste repositório** — [J1 · BESS trifásica, operação autônoma e preparação para integração](papers/j1-bess.md).
 - **Demais projetos** — [C1 · Volt-Var e Volt-Watt para PV](papers/c1-pv.md), [J2 · Agregador EV](papers/j2-ev.md), [J3 · Coordenação nodal](papers/j3-node.md) e [J4 · Coordenação da rede](papers/j4-network.md).
 
 ## 3. Protocolo comum de avaliação
@@ -58,9 +58,9 @@ O [índice dos cinco artigos](papers/README.md) apresenta as dependências e del
 
 | Decisão | Ponto de partida proposto | Quando rever |
 |---|---|---|
-| Serviço inicial | Escolha entre econômico e balanceamento com orçamento calibrado | Quando houver seguimento P/Q ou políticas condicionadas validadas |
+| Integração inicial | J1 opera autonomamente e testa C para P total do BESS | J3 acrescenta D com ofertas, confirmação e recuperação |
 | Comunicação | Uma rodada a cada 15 minutos, com tempo de cálculo registrado | Se atrasos e renegociação forem relevantes |
 | Oferta | Referência e poucas alternativas completas | Se o catálogo rejeitar muitos pedidos viáveis frente ao otimizador conjunto |
 | Responsabilidade por tensão interna | Avaliador mede, agente estima com informação da borda | Quando houver telemetria interna com atraso conhecido |
 | Priorização | Respeitar viabilidade física, contratos aceitos e limites da conexão antes de otimizar custo | Se conflitos exigirem regras explícitas de curta duração ou repartição de perdas |
-| Escolha de tecnologia | Dicionários e emissor programado no artigo 1 | Após validar as mensagens, avaliar adaptadores e necessidade de padrões externos |
+| Escolha de tecnologia | Dicionários e faixas temporárias por roteiro no artigo 1 | Após validar as mensagens, avaliar adaptadores e necessidade de padrões externos |

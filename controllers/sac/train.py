@@ -38,6 +38,7 @@ class SACTrainer:
     ACTION_MODE = None  # None keeps config.action_mode
     FEATURES = FEATURE_NAMES  # observation features of one step
     COLLECTOR = TorchCollector  # Torch lanes of training and validation
+    REWARD_SIZE = 1
 
     def __init__(self, config=None):
         self.config = config if config is not None else Config()
@@ -87,7 +88,7 @@ class SACTrainer:
         """Training reward of one step from the environment reward (one value per lane)."""
         return rewards
 
-    def episode_log(self):
+    def episode_log(self, lane, steps):
         """Extra fields of each training episode row (training.jsonl)."""
         return {}
 
@@ -109,7 +110,8 @@ class SACTrainer:
         queues = self.episode_queues(max(1, min(config.num_envs, len(self.episodes), config.num_training_episodes)))
         self.collector = self.COLLECTOR(self, len(queues), scopes, training=True)
         self.validator = self.COLLECTOR(self, len(self.validation), scopes)
-        self.replay = TorchReplayPool(config, len(self.FEATURES), action_size, len(queues), device=self.device)
+        self.replay = TorchReplayPool(config, len(self.FEATURES), action_size, len(queues),
+                                      device=self.device, reward_size=self.REWARD_SIZE)
 
         self.checkpoint, self.best = output / "actor.pt", None
         pending, validated_version = None, 0
@@ -120,7 +122,6 @@ class SACTrainer:
             for episode, (row, version) in enumerate(tqdm(rows, total=config.num_training_episodes,
                                                           desc="Train episodes"), 1):
                 row["episode"] = episode
-                row |= self.episode_log()
                 with (output / "training.jsonl").open("a", encoding="utf-8") as stream:
                     stream.write(json.dumps(row, allow_nan=False) + "\n")
                 if self.prune:
@@ -202,7 +203,8 @@ class SACTrainer:
             for lane, action, (state, reward, terminated, truncated) in zip(ids, actions, self.collector.step(ids, actions)):
                 total += 1
                 row = rows[lane]
-                self.replay[lane].add(states[lane], action, reward, state, terminated, truncated)
+                stored = reward if self.REWARD_SIZE == 1 else self.replay_rewards[lane]
+                self.replay[lane].add(states[lane], action, stored, state, terminated, truncated)
                 if total >= self.config.learning_starts and total % self.config.update_every == 0:
                     row["losses"].append(self.update(self.replay.sample([len(buffer) for buffer in self.replay])))
                     updates += 1
@@ -211,6 +213,7 @@ class SACTrainer:
                 states[lane] = state
                 if terminated or truncated:
                     del states[lane]
+                    row |= self.episode_log(lane, row["steps"])
                     finished.append(rows.pop(lane))
             progress.update(len(ids))
             for row in finished:

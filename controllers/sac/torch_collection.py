@@ -17,6 +17,7 @@ class TorchCollector:
     def __init__(self, trainer, count, scopes, training=False):
         config, scaling = trainer.config, trainer.scaling
         self.trainer = trainer if training else None  # training lanes use the trainer's initial_soc and reward
+        self.validation_reward = getattr(trainer, "validation_reward", None)
         self.prices = torch.as_tensor(trainer.case.prices[:, 0], device=trainer.device)
         self.ahead = torch.arange(4, 97, 4, device=trainer.device)
         from ..base import Config as ControllerConfig  # late imports: mpc.replay imports sac.train
@@ -134,6 +135,8 @@ class TorchCollector:
         self.terms = info["rewards"]["terms"][self.config.bess_id]  # raw value of each reward term
         if self.trainer:
             rewards = self.trainer.reward(self, rewards, before, observation, terminated)
+        elif self.validation_reward:
+            rewards = self.validation_reward(self, rewards, before, observation)
         rewards = rewards.tolist()
         terminated, result = terminated.tolist(), []
         for lane in ids:

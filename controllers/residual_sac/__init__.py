@@ -16,8 +16,8 @@ class Config(SACConfig):
 
 
 def trainer(settings=None):
-    """Trainer of the configured variant: residual (unbalance) or cmdp (unbalance with a voltage constraint)."""
-    from .cmdp import ConstrainedResidualSAC
+    """Residual with no voltage penalty, a fixed weight or a learned multiplier."""
+    from .cmdp import ConstrainedResidualSAC, FixedResidualSAC
     from .residual import ResidualSAC
     config = Config(settings)
-    return {"residual": ResidualSAC, "cmdp": ConstrainedResidualSAC}[config.variant](config)
+    return {"residual": ResidualSAC, "fixed": FixedResidualSAC, "cmdp": ConstrainedResidualSAC}[config.variant](config)

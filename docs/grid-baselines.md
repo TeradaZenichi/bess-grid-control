@@ -137,7 +137,7 @@ $\lvert p_j - P/3\rvert$ (phases stay balanced unless a grid term needs otherwis
 **Linearized power flow.** Constant sensitivities $g_i$, $G_b$, $H_j$ of the voltage
 magnitudes, negative-sequence voltage and meter currents with respect to $u$: central
 differences (±5 kW or kvar per coordinate) of the Torch power flow at 96 times of the
-training year, averaged (fixed-point linearization; Bolognani and Dörfler 2015, Bernstein
+training windows, excluding held-out weeks, averaged (fixed-point linearization; Bolognani and Dörfler 2015, Bernstein
 et al. 2018). 1 kvar injected on a phase raises its voltage by about 0.0018 pu, 1 kW
 charged lowers it by about 0.0008 pu, and 10 kW on one phase moves the VUF by about 0.7 %.
 Error against the exact power flow, random commands up to 11 kW and 11 kvar per phase at
@@ -217,14 +217,21 @@ $$p_j = \frac{P^{MPC}}{3} + \rho\,\tfrac{40}{3}\,(a^p_j - \bar a^p), \qquad q_j 
   the MPC power is observed (`base_p_scaled`, 81 features). Edge observation only.
 - The MPC runs live on the SoC of each lane in training and evaluation (`ResidualCollector`), so it
   follows the corrections; about 10 ms per MPC step.
-- Variants (`variant` in the config): `residual` (unbalance only) and `cmdp` (voltage excess as a
+- Variants (`variant` in the config): `residual` (no voltage penalty), `fixed` (grid MPC voltage weight) and `cmdp` (voltage excess as a
   constraint: a Lagrange multiplier $\lambda \leftarrow \max(0, \lambda + \alpha(\bar\varepsilon^V - B^V))$,
   `initial_multiplier` 1000 CHF/pu·h and `multiplier_lr` $\alpha$ = 2500, rises while the mean excess
-  of the active training lanes exceeds the budget; validation keeps the fixed weight 1000). The
+  of the active training lanes exceeds the budget). The
   budget `voltage_budget` is the voltage excess of the economic MPC alone on the validation weeks,
   per active step, and names its case (the trainer refuses another case): 5bus_v3, 3.0957 pu·h / 8064
   = 3.839e-4 pu·h per step (2026-12-15, after the energy and causality fixes; the 5bus_v2 pilots used
-  4.31 / 8064). Each training row logs the multiplier, budget, mean excess and their gap.
+  4.31 / 8064). Each training row logs the shared multiplier and its own lane's mean excess and budget gap.
+- CMDP checkpoints and Optuna maximize the same score. Above budget it is minus the mean violation.
+  Within budget it is π/2 − atan(specialist cost), using VUF, wear and the change in stored energy
+  relative to the MPC. Terminal settlement stays in the reported adjusted cost.
+- Set `OPTUNA = True` in `controllers/residual_sac/__main__.py` to tune actor and critic learning rates,
+  correction amplitude and (CMDP only) multiplier learning rate. The default runs one training.
+- `python -m tools.compare_grid residual_sac/<run> sac/<objective>/<run>` evaluates all seeds.
+  `seeds.csv` and `statistics.csv` group results by run and architecture after aggregating windows.
 - `residual_v1` and `residual_v2` (results below) were trained in `controllers/sac/residual.py` on an
   MPC schedule replayed on the node load from the initial SoC (code in commit 01f307a); 80 episodes,
   one seed, about 1 h on the laptop.

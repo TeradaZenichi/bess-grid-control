@@ -1,10 +1,13 @@
 # Contrato entre rede, nó e dispositivos
 
-Proposta de pesquisa v0.1 · 15/12/2026 · [Literatura e plano de experimentos](hierarchical-validation.md) · [Treinamento, conflitos e LLMs](hierarchical-training.md)
+Contrato experimental v0.1 · 16/12/2026 · [Literatura e plano de experimentos](hierarchical-validation.md) · [Treinamento, conflitos e LLMs](hierarchical-training.md)
 
-**Decisão proposta.** Cada agente anuncia o que consegue entregar no seu ponto de conexão. O superior solicita um serviço, o agente confirma o que consegue assumir e, depois da execução, informa o resultado medido. O superior escolhe o serviço. O agente escolhe como executá-lo. A mesma sequência vale para uma bateria e para um nó inteiro.
+**Decisão de arquitetura — C + D.** Cada dispositivo opera autonomamente mesmo que nunca receba uma mensagem. A mesma regra vale para o nó diante da rede.
 
-O primeiro artigo testa essa ideia com uma BESS e um emissor de diretivas programado. Os coordenadores, o agregador de recarga e o controlador fotovoltaico pertencem aos trabalhos seguintes. Este documento especifica uma interface experimental. Os nomes de mensagens e campos ainda não constituem uma API implementada.
+- **C · Limites operacionais.** O superior informa a faixa admissível na conexão e sua validade. Dentro dela, o agente escolhe sua atuação. Um teto de carga de +10 kW permite ficar ocioso e descarregar. O limite válido é obrigatório enquanto vigente.
+- **D · Negociação de serviços.** O superior consulta alternativas e pode selecionar uma oferta. O agente pode recusar ou fazer contraproposta. Só há compromisso após seleção explícita e confirmação de viabilidade. Pedir −20 kW durante uma hora exige avaliar energia, potência, custo e recuperação.
+
+[J1](papers/j1-bess.md) valida a operação autônoma e um subconjunto de C em ensaio separado. [J3](papers/j3-node.md) introduz D entre nó e dispositivos. [J4](papers/j4-network.md) aplica C e D entre rede e nós. As mensagens a seguir são uma especificação proposta para esses trabalhos.
 
 ## 1. Quem decide o quê
 
@@ -12,7 +15,7 @@ O primeiro artigo testa essa ideia com uma BESS e um emissor de diretivas progra
 |---|---|---|---|---|
 | Rede | Topologia, impedâncias, limites por fase, medidas disponíveis na subestação e nos alimentadores, estimativas de estado e incerteza | Do operador externo, quando houver, objetivo de intercâmbio, tarifa, restrições e horizonte | Como repartir o esforço entre os nós sem violar restrições compartilhadas | Intercâmbio medido, capacidade residual, custo, violações e solicitações não atendidas |
 | Nó | Medidor do transformador, tensões da barra, carga não controlável prevista, limites locais, ofertas e compromissos dos dispositivos | Referência ou faixa de intercâmbio no medidor, preço opcional, prazo e tolerância | Como repartir o serviço entre BESS, EVSE e PV, considerando fases, perdas e prazos | Oferta agregada no medidor, compromissos, P/Q medidos por fase, desvios e restrições ativas |
-| BESS | SoC, limites de energia e potência, eficiência, perdas, P/Q executados, tensão local, medidor e previsões causais permitidas | Serviço, prazo, faixa ou referência de potência, reserva de energia quando aplicável | Trajetória de energia e comando P/Q por fase | Perfis viáveis, energia disponível, custo incremental, P/Q executados, saturação e indisponibilidade |
+| BESS | SoC, limites de energia e potência, eficiência, perdas, P/Q executados, tensão local, medidor e previsões causais permitidas | C opcional de P total em J1. Pedidos D em J3 | Trajetória de energia e comando P/Q por fase | Estado, faixa instantânea, base, P/Q executados e saturação. Em J3, perfis viáveis e custo incremental |
 | Agregador EVSE | Sessões conectadas, fases, limites dos carregadores, energia pendente e prazos conhecidos ou estimados | Perfil agregado de carga, limites por fase, incentivo ou pedido de adiamento | Quais veículos carregar, quando e a que potência | Perfis agregados viáveis, energia inadiável por prazo, recuperação posterior, risco de déficit e consumo entregue |
 | PV | Geração disponível estimada, conexão por fase, tensão, capacidade do inversor e permissões de controle | Limite de exportação, pedido de Q ou redução de geração, duração | P/Q por inversor dentro das permissões | Disponibilidade prevista, pares P/Q viáveis, geração efetiva, corte em kWh e causa de limitação |
 
@@ -31,20 +34,21 @@ Cada conexão tem um cadastro estático com `connection_id`, agente superior, te
 | Momento | Mensagem | Conteúdo e efeito |
 |---|---|---|
 | Cadastro ou mudança física | `capability` ↑ | Serviços, fases, limites nominais, possibilidade de V2G, corte de PV ou controle de Q, versão do cadastro |
-| Antes de agir | `offer` ↑ | Medição datada, perfil de referência e alternativas viáveis, custo e incerteza. A oferta tem validade curta e desconta recursos já comprometidos |
-| Antes de agir | `request` ↓ | Serviço, ponto de medição, intervalo, alternativa escolhida ou alvo, limites obrigatórios e tolerâncias |
-| Antes de agir | `response` ↑ | Aceite integral, contraproposta ou recusa, perfil que pode ser entregue e motivo. Uma contraproposta exige novo aceite explícito |
+| C · Antes de agir | `limits` ↓ | Faixa, conexão, início e duração. Registrar aplicação ou incompatibilidade. Independe de oferta e de contratação |
+| D · Antes de agir | `offer` ↑ | Medição datada, perfil de referência e alternativas viáveis, custo e incerteza. A oferta tem validade curta e desconta recursos já comprometidos |
+| D · Antes de agir | `request` ↓ | Consultar um alvo ou selecionar uma alternativa identificada, indicando ponto de medição, intervalo e tolerâncias |
+| D · Antes de agir | `response` ↑ | Responder à consulta com oferta ou recusa. Para uma seleção, confirmar, recusar ou propor alternativa. Uma contraproposta exige nova seleção |
 | Depois de agir | `report` ↑ | Solicitação, compromisso, comando e resultado executado, desvios, energia, restrições ativas e validade das medições |
 
-No início de cada passo, recolher ofertas de baixo para cima. Em seguida, a rede solicita aos nós e os nós solicitam aos dispositivos. Um nó confirma à rede depois de verificar a combinação das respostas locais. Na simulação inicial, usar uma rodada por passo, sem aguardar uma negociação indefinida. Uma contraproposta pode originar uma nova solicitação no próximo passo.
+Aplicar C antes de calcular as alternativas. Na ausência de D, seguir a política local com os limites vigentes. Para D, recolher ofertas de baixo para cima. Em seguida, a rede solicita aos nós e os nós solicitam aos dispositivos. Um nó confirma à rede depois de verificar a combinação das respostas locais. Na simulação inicial, usar uma rodada por passo, sem aguardar uma negociação indefinida. Uma contraproposta pode originar uma nova solicitação no próximo passo.
 
-O agente aplica somente a primeira ação do plano aceito. A cada passo, atualiza os estados e preserva os compromissos ainda válidos. O plano previsto para amanhã só se torna obrigação quando o pedido especifica esse prazo. Registrar separadamente horizonte previsto, duração comprometida e validade da oferta.
+O agente aplica somente a primeira ação do plano local. A cada passo, atualiza os estados e preserva os compromissos ainda válidos. O plano previsto para amanhã só se torna obrigação após confirmação explícita para esse prazo. Registrar separadamente horizonte previsto, duração comprometida e validade da oferta.
 
 ## 3. Convenções comuns
 
 | Campo ou grandeza | Convenção proposta |
 |---|---|
-| Identidade | `version`, `id`, `sender`, `receiver`, `connection_id`, `issued_at`. Respostas e relatórios referenciam `request_id`. Uma solicitação baseada numa oferta inclui `offer_id` e `option_id` |
+| Identidade | `version`, `id`, `sender`, `receiver`, `connection_id`, `issued_at`. Referenciar `limits_ids` ativos em C e `request_id` em D. Uma solicitação baseada numa oferta inclui `offer_id` e `option_id` |
 | Tempo | UTC em ISO 8601. Intervalos [início, fim), `step_s=900` no 5bus_v3. Datas locais Europe/Zurich apenas para calendário e tarifa. `measured_at` identifica a amostra e `available_at` quando passou a ser conhecida |
 | Vetores | Ordem explícita em `phases`. Perfil de dimensão [passo, fase]. Campo ausente significa não solicitado ou indisponível conforme o cadastro. Zero é um valor físico. Não transformar fase ausente em dado medido |
 | Potência ativa | `p_kw` positivo para consumo/importação, negativo para geração/descarga. `p_total_kw` é a soma algébrica das fases |
@@ -56,6 +60,8 @@ O agente aplica somente a primeira ação do plano aceito. A cada passo, atualiz
 Usar dicionários nomeados no protótipo. O protocolo de transporte fica fora do primeiro artigo.
 
 ## 4. Como representar a flexibilidade
+
+Em J1, divulgar a faixa instantânea e o estado local para diagnóstico. Em D, calcular o custo de oportunidade como `J(alternativa) − J(autônomo)` sob os mesmos limites C, SoC inicial, previsões e horizonte. Incluir energia, perdas contabilizadas uma vez, desgaste, recuperação e o mesmo critério de ajuste terminal. Informar separadamente o impacto estimado na qualidade de tensão.
 
 Começar com poucas **trajetórias alternativas completas**, incluindo a operação local de referência. Cada alternativa contém `option_id`, `p_kw`, `q_inj_kvar`, duração, custo incremental em relação à referência, condições de validade e, se necessário, recuperação ou reserva final. Marcar se foi verificada no modelo para uma previsão específica ou em um conjunto de cenários. Informar probabilidade somente quando houver calibração.
 
@@ -73,31 +79,33 @@ O custo incremental deve informar quais parcelas inclui. Na comparação global,
 
 ## 5. Serviços e prioridade
 
+Os objetivos locais orientam a decisão autônoma. A tabela descreve também serviços candidatos a D, sujeitos à validação de cada recurso.
+
 | Serviço | Parâmetros do pedido | Como verificar |
 |---|---|---|
-| `economic` | Tarifa conhecida e reserva opcional | Custo real, desgaste e ajuste terminal ao fim da avaliação |
-| `phase_balance` | Intervalo, escopo do VUF, limite de tensão ou identificação do especialista calibrado | Excesso de VUF em %.h, excesso de tensão em pu.h, custo incremental e potência líquida desviada do MPC |
+| Economia local | Tarifa conhecida e reserva opcional | Custo real, desgaste e ajuste terminal ao fim da avaliação |
+| `phase_balance` | Intervalo, escopo do VUF e critério de tensão | Excesso de VUF em %.h, excesso de tensão em pu.h, custo incremental e potência líquida desviada do MPC |
 | `track` | Referência absoluta P e/ou Q, total ou por fase, tolerância e prazo | Erro do executado contra o compromisso no mesmo medidor |
-| `limit` | Limites inferiores e superiores de P e/ou Q, por fase ou totais | Magnitude e duração fora do envelope |
+| C · `limits` | Limites inferiores e superiores de P e/ou Q, por fase ou totais | Magnitude e duração fora do envelope |
 | `reserve` | Energia mínima nas células ou energia de recarga até um instante | Déficit de energia no prazo e custo de recuperação |
 
 Começar com um serviço principal por pedido. Preço é incentivo, referência é alvo com tolerância e envelope é limite. Um preço baixo, sozinho, não garante redução de pico. Um orçamento médio do CMDP não garante tensão admissível a cada passo. Distinguir o limite instantâneo, a métrica acumulada e a expectativa de treinamento. Não transmitir o multiplicador de treinamento como se fosse uma diretiva operacional.
 
-No primeiro artigo, selecionar entre MPC econômico e especialista residual calibrado. Um novo orçamento recebido em operação só pode ser aceito se existir um especialista correspondente ou uma política condicionada e validada para esse valor. Alterar a recompensa durante a execução não muda, por si só, a ação de uma política congelada.
+Em J1, o MPC calcula a base e a política residual atua por fase em cada passo. O orçamento do CMDP permanece fixo para a política treinada. Um limite C restringe a ação admissível. A validação de outro orçamento de tensão exigiria um estudo próprio.
 
 ### Conflitos e comunicação
 
-1. Aplicar os limites físicos do dispositivo em todos os modos. Verificar obrigações anteriores e limites de conexão antes de aceitar outro pedido. Se forem incompatíveis, recusar e explicitar a restrição.
+1. Preservar os limites físicos. Aplicar C e verificar os compromissos vigentes antes de negociar. Se um novo limite tornar uma entrega inviável, respeitar a faixa fisicamente possível, comunicar o desvio e renegociar. Se a interseção for vazia, registrar a falha e preservar a segurança física.
 2. Entre opções viáveis, cumprir o serviço aceito e usar o custo como desempate. Nunca comprometer a mesma flexibilidade duas vezes.
 3. Processar o mesmo identificador uma única vez. Rejeitar pedido vencido, desconhecido ou baseado em oferta substituída. Para alterar um compromisso ativo, referenciar explicitamente o pedido substituído e confirmar a mudança.
-4. Se faltar comunicação, manter o último compromisso ainda válido enquanto viável. Após expiração, usar a política local cadastrada e os limites permanentes. Para o primeiro ensaio, voltar ao MPC econômico. Medir violações mesmo em contingência.
+4. Sem comunicação, conservar limites e compromissos ainda válidos enquanto viáveis. Retirar cada obrigação no vencimento, preservando o estado e os limites permanentes. A ausência de mensagens não desativa a correção residual.
 5. Se o estado mudar depois do aceite, reportar a entrega parcial ou falha com motivo, por exemplo `soc_min`, `phase_rating`, `ev_departure`, `pv_unavailable` ou `stale_data`. Recalcular a oferta. Não redefinir o alvo retroativamente.
 
 ## 6. Exemplo de uma decisão em T4
 
 Exemplo numérico ilustrativo de um futuro ensaio com EVSE controlável. Previsão de importação de 100 kW no medidor, BESS inicialmente ociosa e pedido da rede para importar 70 kW durante 15 minutos. O nó propõe descarga de 20 kW e adiamento de 10 kW de recarga. Verificar o fluxo por fase e a recuperação dos EVs antes de aceitar. A diferença de 30 kW é uma estimativa inicial, pois as perdas e a carga podem variar.
 
-Pedido do nó à BESS em formato JSON. O nome T4 é um identificador lógico do cadastro.
+Exemplo de D em J3. Após avaliar a oferta `b1-42`, T4 seleciona a alternativa `discharge-20` por um passo. A reserva depende da confirmação da BESS.
 
 ```json
 {
@@ -130,7 +138,7 @@ O exemplo distingue seguir um comando do dispositivo e prestar um serviço no tr
 
 ## 7. Ponto de partida no repositório
 
-- [BaseController](../controllers/base.py) já recebe observação e objetivo. O primeiro adaptador pode traduzir o pedido em escolha de controlador. Não exigir que o SAC aprenda um novo campo sem treino.
+- [BaseController](../controllers/base.py) recebe observação e objetivo. O [plano de J1](papers/j1-bess.md) propõe limites opcionais no MPC e verificação da ação final sem alterar as entradas do SAC.
 - [Observação local](../controllers/sac/observation.py) e [coletor Torch](../controllers/sac/torch_collection.py) permitem medições do equipamento e do medidor de T4. Tensões internas das residências entram na avaliação do simulador. Não expor essas medições ao ator no ensaio local.
 - [ResidualCollector](../controllers/residual_sac/collector.py) acrescenta a potência do MPC. Registrar pedido do superior, base do MPC, comando corrigido e ação executada em campos distintos.
 - [CMDP](../controllers/residual_sac/cmdp.py) usa um orçamento fixo no treinamento. [MicrogridEnv](../torch_environment/powerflow_torch_environment/microgrid_env.py) aceita preços locais, mas isso não garante sua propagação ao MPC e ao ator. [Rewards](../torch_environment/powerflow_torch_environment/rewards.py) já contém termos de seguimento e limites. Conferir escopo e atualização temporal antes de usá-los como contrato dinâmico.

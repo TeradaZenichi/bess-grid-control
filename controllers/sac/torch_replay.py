@@ -17,12 +17,12 @@ class TorchReplayBuffer:
         self.offsets = torch.arange(self.history_steps - 1, -1, -1, device=self.device)
 
     @staticmethod
-    def _allocate(slots, features, action_size, device):
+    def _allocate(slots, features, action_size, device, reward_size=1):
         return {
             "state": torch.empty((slots, features), dtype=torch.float32, device=device),
             "next_state": torch.empty((slots, features), dtype=torch.float32, device=device),
             "action": torch.empty((slots, action_size), dtype=torch.float32, device=device),
-            "reward": torch.empty((slots, 1), dtype=torch.float32, device=device),
+            "reward": torch.empty((slots, reward_size), dtype=torch.float32, device=device),
             "terminated": torch.empty((slots, 1), dtype=torch.bool, device=device),
             "truncated": torch.empty((slots, 1), dtype=torch.bool, device=device),
             "episode": torch.full((slots,), -1, dtype=torch.long, device=device),
@@ -83,7 +83,7 @@ class TorchReplayBuffer:
         slots = physical(indices)
         end = indices
         reward = data["reward"][slots]
-        discount = torch.full_like(reward, self.gamma)
+        discount = torch.full_like(reward[:, :1], self.gamma)
         for _ in range(1, self.nsteps):
             current, following = physical(end), physical(end + 1)
             advance = ((end + 1 < total) & ~data["terminated"][current, 0]
@@ -114,10 +114,10 @@ class TorchReplayBuffer:
 class TorchReplayPool:
     """Independent lane rings in shared storage, sampled in one batch."""
 
-    def __init__(self, config, features, action_size, count, *, device):
+    def __init__(self, config, features, action_size, count, *, device, reward_size=1):
         capacities = [(config.replay_buffer_size + lane) // count for lane in range(count)]
         sizes = [capacity + config.history_steps - 1 for capacity in capacities]
-        self.data = TorchReplayBuffer._allocate(sum(sizes), features, action_size, device)
+        self.data = TorchReplayBuffer._allocate(sum(sizes), features, action_size, device, reward_size)
         self.buffers, offsets = [], []
         start = 0
         for lane, (capacity, size) in enumerate(zip(capacities, sizes)):

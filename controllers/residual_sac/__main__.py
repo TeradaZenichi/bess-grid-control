@@ -1,6 +1,14 @@
 """Train one residual SAC run (python -m controllers.residual_sac)."""
-from . import trainer
+from . import Config, trainer
+
+
+OPTUNA = False
 
 
 if __name__ == "__main__":
-    trainer().train()
+    if OPTUNA:
+        from train import optimize
+        config = Config()
+        optimize(config, trainer, f"{config.variant}_v1")
+    else:
+        trainer().train()

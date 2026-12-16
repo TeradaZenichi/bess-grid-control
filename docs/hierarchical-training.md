@@ -1,6 +1,6 @@
 # Treinamento hierárquico, conflitos e coordenação com LLMs
 
-Proposta de pesquisa · 15/12/2026 · [Contrato de interação](hierarchical-control.md) · [Plano experimental](hierarchical-validation.md)
+Proposta de pesquisa · 16/12/2026 · [Contrato de interação](hierarchical-control.md) · [Plano experimental](hierarchical-validation.md)
 
 **Recomendação inicial.** Treinar cada dispositivo em cenários com outros controladores, congelar as políticas locais e ensinar o coordenador do nó a distribuir serviços. Em seguida, congelar os nós e repetir o processo na rede. Usar MPC nodal e OPF de rede como primeiras referências. Avaliar um modelo de linguagem (LLM) como supervisor de cada coordenador, mantendo os mesmos dispositivos e verificadores.
 
@@ -12,7 +12,7 @@ No instante t, cada agente local oferece alternativas a partir de sua observaç�
 
 | Nível | Informação disponível na decisão | Ação da política | Resultado usado para aprender ou avaliar |
 |---|---|---|---|
-| BESS | SoC, medições locais e de T4, tarifa, previsões causais e serviço aceito | P e Q por fase, com MPC econômico e eventual correção residual | Custo, desgaste, atendimento do serviço, erro entre potência base e executada, tensão e VUF |
+| BESS | SoC, medições locais e de T4, tarifa, previsões causais e limites C quando presentes | P e Q por fase, com MPC econômico e eventual correção residual | Custo, desgaste, respeito aos limites, erro entre potência base e executada, tensão e VUF |
 | EVSE | Sessões presentes, energia pendente, prazos informados ou estimados, fases e limites aceitos | Potência de cada sessão até a próxima decisão | Energia faltante na saída, custo, erro de seguimento e recuperação após adiamento |
 | PV | Geração disponível, tensão, capacidade do inversor e permissões | Geração e Q por fase onde houver controle | Corte de energia, suporte prestado e saturação |
 | Nó | Medidor do transformador, previsões, ofertas locais, compromissos, recusas anteriores e pedido da rede | Seleção de perfis e serviços locais com prazo | Entrega no medidor, custo agregado, qualidade elétrica, obrigações dos usuários e pico posterior |
@@ -36,7 +36,7 @@ Na primeira versão, manter uma rodada por passo de 15 minutos. Uma oferta recus
 
 Treinar uma política por vez. Sortear por episódio o comportamento dos demais equipamentos entre regras, perfis históricos e políticas previamente congeladas. Variar horários de chegada, tarifas, geração, erros de previsão, SoC, duração dos pedidos e indisponibilidades. Reservar combinações de parceiros e pedidos para avaliar generalização. Distribuir as condições iniciais sem usar informações futuras do episódio.
 
-No artigo 1, usar um emissor programado para alternar o MPC econômico e o especialista de balanceamento. Na BESS, manter SoC e histórico de medições durante as trocas. Variar o comportamento das cargas de EV como cenário externo. Só prometer modos já validados. O orçamento do CMDP atual é parâmetro de treino e não confere capacidade automática de seguir um novo orçamento em execução.
+Em J1, treinar e selecionar o BESS sem mensagens externas. O MPC econômico e o residual operam em conjunto. Variar recarga e geração como condições externas. Em B4, congelar a política e aplicar limites C por roteiro, preservando SoC e histórico. Se houver perda de desempenho, avaliar treino com faixas variadas em uma ablação separada. Manter fixo o orçamento do CMDP. Em J3, treinar o nó para comparar ofertas D dos dispositivos congelados e lidar com recusas.
 
 No artigo 2, treinar o agregador com pedidos de redução e recuperação, incluindo saídas antecipadas. O PV pode usar otimização por intervalo. Preservar o PV de fator de potência fixo no caso original. Comparar cada agente com sua referência local antes de liberar suas ofertas para o nível seguinte.
 

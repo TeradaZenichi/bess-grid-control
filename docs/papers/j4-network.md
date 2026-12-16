@@ -16,6 +16,8 @@ Artigo de revista · Projeto futuro · [Índice de publicações](README.md) · 
 
 Começar com dois ou mais nós controláveis ligados por um alimentador que possa congestionar mesmo quando cada transformador respeita seu próprio limite. Repetir em rede maior com impedâncias, consumos e penetrações PV distintas. Documentar extensões de baixa tensão, perdas, correspondência de fases, geração de média tensão e limites da subestação.
 
+Aplicar C no medidor de cada nó e D para negociar trajetórias agregadas. Comparar limites isolados com limites e negociação sob os mesmos cenários. Cada nó mantém autonomia para repartir o esforço entre os dispositivos.
+
 Congelar as versões dos nós e dos dispositivos no estudo principal. A rede recebe ofertas, compromissos, medições e previsões permitidas. O OPF multiperíodo escolhe perfis por nó. O verificador avalia as decisões em fluxo trifásico e cada nó executa a alocação local. A rede mede o resultado na subestação e em cada restrição compartilhada.
 
 | Referência | Informação e decisão | Uso na análise |

@@ -2,11 +2,13 @@
 
 Artigo de revista deste repositório · [Índice de publicações](README.md) · [Controladores](../controllers.md) · [Comparações de rede](../grid-baselines.md)
 
-**Título provisório** — *A Locally Observable Multi-Service Battery Energy Storage Controller for Unbalanced Distribution Networks Using Residual Reinforcement Learning*
+**Título provisório** — *An Autonomous Three-Phase Battery Energy Storage Controller for Unbalanced Distribution Networks Using Residual Reinforcement Learning*
 
-**Pergunta.** Com medições da bateria e do transformador, quanto desequilíbrio de tensão nas barras internas é possível reduzir sem exceder um orçamento de tensão e quanto custa oferecer esse serviço em relação ao MPC econômico?
+**Pergunta.** Sem coordenador e com medições da bateria e do transformador, quanto desequilíbrio de tensão nas barras internas é possível reduzir sem exceder um orçamento de tensão e quanto custa oferecer esse serviço em relação ao MPC econômico?
 
-A demonstração termina em uma bateria que recebe diretivas de um emissor programado. Não exige um coordenador aprendido, acesso às medições internas em operação ou controle dos outros equipamentos.
+**Decisão de escopo.** O BESS opera o ano inteiro por conta própria. O MPC econômico e a correção residual trabalham juntos a cada passo. A autonomia depende de medições locais e de T4, tarifa e previsões causais. Dispensa pedidos externos e telemetria das barras internas em operação.
+
+O [contrato C + D](../hierarchical-control.md) orienta a integração futura. J1 testa separadamente a aplicação de limites opcionais (C). A negociação de serviços (D) começa em [J3](j3-node.md).
 
 ## 1. Hipóteses e contribuições a demonstrar
 
@@ -14,32 +16,32 @@ A demonstração termina em uma bateria que recebe diretivas de um emissor progr
 |---|---|---|
 | H1. A correção trifásica aprendida acrescenta valor ao MPC econômico | Reduzir excesso de VUF frente ao MPC com regra de balanceamento sob o mesmo conjunto de sensores. Reportar custo incremental, perdas e saturação | Se o ganho exigir informações do interior ou grande alteração da potência líquida, quantificar essa dependência |
 | H2. O multiplicador adaptativo melhora o compromisso entre tensão e desequilíbrio | Comparar residual livre, penalidade fixa calibrada e CMDP sob o mesmo orçamento de experimentação | Se a penalidade fixa empatar, atribuir o ganho à correção residual e delimitar o benefício do CMDP |
-| H3. A bateria consegue trocar de serviço sem reiniciar sua operação | Medir resposta ao pedido, continuidade do SoC, custo de recuperação e efeito sobre o serviço seguinte | Se só funcionar com reinicialização ou horários conhecidos, restringir a alegação de autonomia |
+| H3. A mesma política congelada respeita limites temporários de potência sem perder a continuidade da operação | Comparar a execução com e sem limites, inclusive após saturação e expiração | Se houver violações, delimitar o domínio validado e separar falhas do adaptador da perda de desempenho da política |
 | H4. A política tolera mudanças nos recursos vizinhos | Congelar os pesos e variar recarga, geração e localização elétrica, separando transferência de novo treinamento | Publicar os cenários em que o agente perde desempenho e quais ajustes foram necessários |
 
-A contribuição candidata combina separação entre gestão temporal e atuação por fase, observação limitada, restrição média explícita e avaliação de trocas. A [redistribuição de potência em BESS](https://repository.tudelft.nl/record/uuid%3A25471cab-7d6b-4617-9a84-c82cc4040427) e o [controle residual de inversores sob observação parcial](https://arxiv.org/abs/2506.19353) já possuem precedentes. Comparar as hipóteses físicas e os sensores antes de reivindicar novidade.
+A contribuição candidata combina separação entre gestão temporal e atuação por fase, observação limitada, restrição média explícita e operação autônoma contínua. A [redistribuição de potência em BESS](https://repository.tudelft.nl/record/uuid%3A25471cab-7d6b-4617-9a84-c82cc4040427) e o [controle residual de inversores sob observação parcial](https://arxiv.org/abs/2506.19353) já possuem precedentes. Comparar as hipóteses físicas e os sensores antes de reivindicar novidade.
 
 ## 2. Formulação e fronteira experimental
 
 **Caso principal.** [5bus_v3](../../data/switzerland/5bus_v3/SOURCES.md), BESS b1 na barra de baixa tensão de T4, 100 kWh, 40 kW de carga e descarga, 50 kVA, passos de 15 minutos. Avaliar o custo agregado uma vez no medidor do transformador. Usar a barra e seus alimentadores para medir tensão e desequilíbrio. Tratar os resultados do 5bus_v2 como pilotos.
 
-**Modo econômico.** O MPC escolhe a potência ativa líquida com horizonte móvel, previsão causal de demanda, tarifa e custos de degradação. A energia terminal tem o mesmo critério de avaliação nos métodos comparados.
+**Base econômica.** O MPC escolhe a potência ativa líquida com horizonte móvel, previsão causal de demanda, tarifa e custos de degradação. A energia terminal tem o mesmo critério de avaliação nos métodos comparados.
 
-**Modo de balanceamento.** O MPC replaneja a partir do SoC real. O ator recebe também a potência base, redistribui P com soma das correções igual a zero e propõe Q por fase. Para cada fase, o comando ativo é P do MPC dividido por três mais a correção. A soma zero vale no comando. Conferir separadamente a execução após os limites do inversor e da bateria.
+**Correção simultânea por fase.** O MPC replaneja a partir do SoC real. O ator recebe também a potência base, redistribui P com soma das correções igual a zero e propõe Q por fase. Para cada fase, o comando ativo é P do MPC dividido por três mais a correção. A soma zero vale no comando. Conferir separadamente a execução após os limites do inversor e da bateria.
 
 O objetivo residual considera excesso de VUF acima de 2%, desgaste e energia perdida em relação à base valorizada ao preço médio de compra do treino. A variante CMDP usa multiplicador adaptativo para o excesso de tensão fora de 0,95–1,05 pu. O orçamento é médio por passo ativo, somando os excessos dos pontos de fase do nó e multiplicando pela duração. Ele não assegura que cada tensão permaneça na banda em todos os instantes.
 
 **Informação disponível.** O ator usa SoC, tensões e ângulos relativos na barra, P/Q anteriores, P/Q e carregamento por fase do medidor, tarifa, calendário e previsões conhecidas antes da ação. O simulador pode usar as tensões internas para recompensa e avaliação. Identificar referências que recebem telemetria interna ou previsão perfeita em grupos separados.
 
-### Estado conferido em 15/12/2026
+### Estado conferido em 16/12/2026
 
 | Componente | Evidência no código | Pendência para o artigo |
 |---|---|---|
 | MPC, regras e SAC | [MPC econômico](../../controllers/mpc/node_cost.py), [regras](../../controllers/rules.py), [SAC econômico](../../controllers/sac/node_cost.py) | Congelar configurações e conferir igualdade de informação |
-| Residual e CMDP | [Seleção de variantes](../../controllers/residual_sac/__init__.py), [recompensa](../../controllers/residual_sac/residual.py), [multiplicador](../../controllers/residual_sac/cmdp.py) | Incluir a ablação com peso fixo. Confirmar seleção de checkpoint e busca de hiperparâmetros coerentes com a métrica escolhida |
+| Residual e CMDP | [Variantes livre, fixa e CMDP](../../controllers/residual_sac/__init__.py), [busca residual](../../controllers/residual_sac/residual.py), [seleção por viabilidade](../../controllers/residual_sac/cmdp.py) | Executar ablações com o mesmo orçamento de experimentação |
 | Orçamento | [Configuração](../../controllers/residual_sac/config.json) registra 3,095706 pu.h em 8.064 passos do MPC econômico de validação, cerca de 0,000383892 pu.h/passo | Fixar o valor antes do teste. Recalcular em caso de mudança de cenário, malha, escopo ou modelo físico |
-| Avaliação | [compare_grid](../../tools/compare_grid.py) já mede desvio, saturação, transferência e perdas. A leitura de checkpoints usa seed_42 | Avaliar todas as sementes. Validar o caminho residual completo em OpenDSS, inclusive troca de modo |
-| Integração | [BaseController](../../controllers/base.py) recebe observação e objetivo. O [coletor residual](../../controllers/residual_sac/collector.py) calcula a base do MPC | Implementar o adaptador de diretivas, as ofertas e os relatórios. Os ensaios curtos de funcionamento não comprovam desempenho |
+| Avaliação | [compare_grid](../../tools/compare_grid.py) mede desvio, saturação, transferência e perdas para todas as sementes | Executar a campanha e validar o caminho residual completo em OpenDSS, inclusive com limites temporários |
+| Integração | [BaseController](../../controllers/base.py) fornece `status` e `report` ao MPC e SAC. [Testes](../../tests/test_controller_messages.py) cobrem OpenDSS e Torch com interface nomeada | Integrar o [coletor residual](../../controllers/residual_sac/collector.py) e implementar limites externos. `set_limits` ainda lança `NotImplementedError` |
 
 ## 3. Campanha experimental
 
@@ -48,7 +50,7 @@ O objetivo residual considera excesso de VUF acima de 2%, desgaste e energia per
 | B1 · Energia | Ociosa, MPC com previsão, SAC econômico e MPC com previsão perfeita. Mesmo SoC inicial e ajuste terminal | Tabela de custo de energia, desgaste, ajuste terminal e economia frente à bateria ociosa |
 | B2 · Serviço | MPC, regras Volt-Var/Volt-Watt e balanceamento, MPC com cada regra, Edge MPC, residual, CMDP. Mostrar Grid MPC com informação interna em separado | Gráfico de custo incremental versus excesso de VUF, com orçamento de tensão e sobrecarga identificados |
 | B3 · Ablação | Fixar arquitetura, observações e sementes. Comparar sem correção, correção por regra, residual livre, penalidade fixa e multiplicador adaptativo | Distribuição por semente, curva do multiplicador, frequência de violação e perdas. Verificar se o ganho depende de saturação |
-| B4 · Trocas | Iniciar com quatro horas econômicas, duas de balanceamento e retorno ao econômico. Variar SoC, horário e duração. Parear agenda programada e aleatória com o mesmo tempo de serviço. Incluir os dois modos permanentes | Séries de comando, execução, SoC, tensão, VUF e custo antes, durante e depois do pedido. Medir tempo de resposta e recuperação |
+| B4 · Integração mínima | Repetir a mesma trajetória sem mensagem, com faixa nominal e com limites ativos de carga ou descarga. Variar horário, duração e SoC inicial, incluindo saturação por fase | Equivalência sem restrição efetiva, número e duração de violações, pior desvio em kW, energia fora da faixa em kWh e efeito sobre custo, VUF e tensão |
 | B5 · Robustez | Com pesos congelados, trocar recarga imediata por recarga tarifária e limitada. Em cenários derivados, incluir PV com curvas locais. Variar um fator por vez e depois combinar | Variação frente ao cenário original e falhas por condição. Registrar se o previsor causal se adapta durante o ensaio |
 | B6 · Transferência e física | Repetir os principais métodos em um segundo alimentador, candidato IEEE 123 com extensão de baixa tensão documentada. Verificar convergência e custo em FP64. Separar transferência sem treino e novo treino | Tabela por rede e comparação Torch/OpenDSS com comandos idênticos, seguida de operação em malha fechada |
 
@@ -60,23 +62,46 @@ Para B5, usar controladores externos simples e identificados. O ensaio pode come
 - Reservar o teste anual contínuo de 2024 para a configuração congelada. Declarar o uso de 2024 nos pilotos anteriores. Para generalização a dados inteiramente inéditos, reservar outro conjunto independente.
 - Usar pelo menos cinco sementes pareadas para os agentes aprendidos. Publicar resultados individuais, média, dispersão e diferenças pareadas. Não tratar os passos temporais como réplicas independentes.
 - Reportar excesso de VUF em %.h, excesso de tensão em pu.h, tempo e pior valor fora dos limites, carregamento, custo em CHF, desvio líquido em kWh, perdas e diferença de potência aparente entre fases. Tratar a diferença de fases como diagnóstico da hipótese de serviço. Documentar as capacidades exigidas do conversor.
-- Para as trocas, medir o efeito durante o pedido e na recuperação contra uma trajetória econômica com o mesmo estado inicial e entradas exógenas. Avaliar o orçamento por janela de serviço e no horizonte integral, deixando claro qual deles foi usado na calibração. Liquidar o SoC somente no fim da janela de avaliação, sem liquidação nas trocas.
+- Em B4, congelar pesos e previsões de entrada para cada par de cenários. Comparar com a mesma política autônoma desde o mesmo estado inicial. Medir a janela limitada e a recuperação posterior. Preservar SoC e histórico, com uma única liquidação terminal. Publicar B4 separadamente dos resultados autônomos.
 
 ## 4. Como preparar o BESS para reutilização
 
-Implementar um adaptador pequeno sobre os controladores atuais seguindo o [contrato](../hierarchical-control.md). Cada item abaixo é uma entrega proposta, com um teste observável.
+Implementar os itens abaixo como extensão opcional. Manter o caminho atual quando `limits=None`. O MPC isolado serve de referência e de contingência caso a correção seja inviável.
 
 | Entrega | Comportamento | Teste de aceite |
 |---|---|---|
 | Cadastro | Informar terminal, ordem das fases, bases, limites e perfis calibrados. P positivo para carga, Q positivo para injeção | Conferir sinais e unidades nos dois simuladores com carga, descarga e Q isolado |
-| Oferta | Publicar operação de referência e alternativas com validade, duração, custo incremental, condição de SoC e recuperação. Para balanceamento, distinguir previsão de garantia | Recalcular em SoC baixo, intermediário e alto. Rejeitar combinações de máximos P/Q incompatíveis e ofertas vencidas |
-| Pedido e resposta | Aceitar apenas modos cadastrados, com início e duração. Confirmar, recusar com motivo ou oferecer alternativa | Repetir um identificador, pedir perfil inexistente e emitir pedido concorrente. Verificar idempotência e ausência de dupla reserva |
-| Execução | Manter um único SoC físico, o histórico de observações e a potência base atualizados. Replanejar a partir do estado executado | Trocar de modo no meio do episódio e conferir continuidade da energia. Com correção nula, reproduzir o MPC |
-| Relatório | Registrar pedido, compromisso, potência base, comando P/Q, execução, perdas, saturação e motivo de indisponibilidade, com tempos UTC | Reconstituir o balanço de energia e distinguir desvio físico de comando construído incorretamente |
-| Contingência | Manter o compromisso válido enquanto viável. Após expiração, retornar ao modo econômico respeitando limites permanentes | Simular atraso, ausência de mensagem e mudança de disponibilidade. Medir serviço perdido e recuperação |
+| Estado antes da ação | Expor SoC, energia disponível nas células, limites instantâneos de P para Q nulo e potência base. Identificar medições e estimativas | Variar SoC e verificar os extremos de carga e descarga. A faixa instantânea não garante uma trajetória futura |
+| C · Entrada opcional | Validar conexão, unidade, intervalo e faixa. Reaplicar o mesmo identificador sem duplicar efeitos. Intersectar limites simultâneos válidos | Simular mensagem vencida, repetida, fora de ordem e faixa inválida. Registrar motivo e preservar restrições válidas |
+| Execução | Replanejar a partir do SoC executado e verificar a soma de P após limites físicos por fase | Ativar e expirar a faixa sem reiniciar o episódio. Com residual nulo, reproduzir o MPC sujeito à mesma faixa |
+| Relatório | Registrar instante UTC, ID e faixa ativa, SoC antes e depois, base, proposta, comando admissível e execução P/Q por fase, perdas, saturação e motivo de desvio | Reconstituir o balanço de energia e localizar a etapa que causou cada violação |
+| Contingência | Manter limites válidos durante perda de comunicação. Na expiração, retirar só a faixa vencida | Interromper mensagens antes e durante a restrição. Conferir continuidade do MPC e da correção local |
 | Pacote congelado | Distribuir pesos, normalização, configurações de MPC e degradação, versão dos ambientes, esquema, exemplos de mensagens e sequência curta reproduzível | Recarregar fora do treinador e reproduzir as ações a partir do mesmo histórico e estado inicial |
 
-**Exemplo mínimo de solicitação ao adaptador.** O cadastro vincula o perfil ao cenário e ao orçamento usado no treino. O emissor simulado usa UTC e duração de oito passos.
+### O que o BESS recebe e envia
+
+Usar dicionários no adaptador. Cada mensagem identifica versão, emissor, receptor, conexão, ID e instante UTC conforme o [contrato](../hierarchical-control.md). Cadastrar a ordem das fases em `phases`. Para cada passo de 900 s, associar as mensagens ao mesmo `start`. O relatório é emitido após o passo.
+
+| Momento e direção | Mensagem | Campos específicos e significado |
+|---|---|---|
+| Antes da decisão, BESS → nó | `status` | `soc_frac`, `available_cell_kwh` acima do SoC mínimo, `feasible_p_min_kw` e `feasible_p_max_kw` para o próximo passo com Q nulo, `limits_ids` já considerados. Informar indisponibilidade em `reason` |
+| Antes do despacho, nó → BESS | `limits` opcional | `start`, `step_s`, `steps`, `p_min_kw`, `p_max_kw`. Faixa externa de P total no terminal CA. P positivo carrega. Sem nova mensagem, manter somente as faixas ainda vigentes |
+| Ao processar a mensagem, BESS → nó | `limits_ack` | `limits_id`, `status` (`applied`, `scheduled`, `invalid`, `infeasible` ou `expired`) e `reason`. Confirmar processamento não garante entrega de potência |
+| Após execução, BESS → nó | `report` | `limits_ids`, `base_p_kw` total do MPC após considerar C, `executed_p_kw` e `executed_q_inj_kvar` por fase, `soc_end_frac`, `saturated`, `violation_kw` e `reason` |
+
+O nó pode usar o último `status` disponível antes de enviar C. O BESS segue sem esperar resposta. Recalcular a viabilidade ao receber limites. Medir a violação pela distância da soma de P executado à faixa vigente, zero dentro dela. Manter a proposta do ator, o comando final e as perdas no registro local de diagnóstico.
+
+Hoje, chamar `status(local)` com a observação de `observe_controller` antes da ação. Após `step`, chamar `report(info, base_p_kw=...)` com o retorno completo do ambiente nomeado. O método compara `requested_action` com `executed_action`. A base do MPC é opcional e fica nula quando omitida. Sem limites externos, `limits_ids` fica vazio e `violation_kw` vale zero. O caminho vetorizado de [compare_grid](../../tools/compare_grid.py) usa `executed_bess` separadamente.
+
+**Teste mínimo de comunicação.** Reproduzir três passos com o mesmo BESS. No primeiro, emitir estado e relatório sem receber mensagem. No segundo, aplicar uma faixa de um passo e correlacionar confirmação e relatório pelo ID. No terceiro, retirar a faixa expirada e verificar que o SoC inicial coincide com o SoC final anterior. Repetir com saturação e conferir o relatório contra o resultado físico.
+
+### Onde implementar
+
+1. No adaptador junto a [BaseController](../../controllers/base.py), receber `limits=None` por padrão. Para a primeira versão, propor `p_min_kw ≤ 0 ≤ p_max_kw` no terminal CA do BESS, total trifásico por passo. Isso permite limitar carga e descarga sem exigir despacho obrigatório.
+2. No [MPC econômico](../../controllers/mpc/node_cost.py), intersectar os limites físicos com a faixa nos passos conhecidos e cobertos do horizonte. Preservar as equações de energia e eficiência. Propagar a faixa também no cálculo da base do [coletor residual](../../controllers/residual_sac/collector.py), sem mudar as entradas do ator.
+3. Antes do envio, conferir P/Q, SoC e a potência total prevista após saturação. Se necessário, reduzir a correção até uma ação viável ou usar a base viável. Se não houver solução, preservar a segurança física e registrar a incompatibilidade. Em [compare_grid](../../tools/compare_grid.py), medir o desvio sobre a execução real nos terminais.
+
+### Exemplo de C para B4
 
 ```json
 {
@@ -89,19 +114,22 @@ Implementar um adaptador pequeno sobre os controladores atuais seguindo o [contr
   "start": "2023-06-15T10:00:00Z",
   "step_s": 900,
   "steps": 8,
-  "service": "phase_balance",
-  "profile": "case5_v3_cmdp"
+  "type": "limits",
+  "p_min_kw": -40,
+  "p_max_kw": 10
 }
 ```
 
-O aceite significa ativar o especialista durante duas horas. Uma garantia quantitativa de VUF exigiria referência, tolerância, medição disponível e validação adicional. Uma política congelada não passa a aceitar orçamentos arbitrários por receber um número diferente na mensagem.
+Das 10h às 12h UTC, uma carga planejada de +30 kW precisa ser revista. O BESS pode carregar até +10 kW, ficar ocioso ou descarregar se o estado permitir. O limite se aplica ao BESS. A importação de T4 também depende das demais cargas, geração e perdas.
+
+**Para J3.** Reutilizar o estado e o histórico para simular alternativas, estimar custo de oportunidade e recuperação, negociar e registrar compromissos. Seguimento firme de P/Q, reserva e garantia de VUF exigem validação própria. Nenhum desses serviços integra os critérios de conclusão de J1.
 
 ## 5. Sequência de entrega
 
 1. **Fechar a base física e econômica.** Executar os testes de energia, previsão, orçamento e métricas de despacho. Fixar versões e concluir B1.
-2. **Isolar o ganho do aprendizado.** Completar peso fixo, avaliação multissemente e seleção. Executar B2 e B3. Analisar a potência realmente executada antes de introduzir projeções adicionais.
-3. **Demonstrar que a bateria pode ser coordenada.** Implementar o adaptador e o emissor, executar B4 e publicar uma sequência reproduzível com falhas e recuperação.
+2. **Isolar o ganho do aprendizado.** Executar B2 e B3 com sementes pareadas. Analisar a potência realmente executada antes de introduzir projeções adicionais.
+3. **Testar C isoladamente.** Injetar faixas por roteiro em B4 e publicar uma sequência reproduzível com ativação, falhas e recuperação.
 4. **Delimitar a generalização.** Concluir B5 e B6, documentar divergências entre ambientes e congelar a versão de transferência.
-5. **Entregar o agente.** Fornecer a versão congelada para testes com outros recursos. A interface inicial oferece escolha de modo. Se a integração futura exigir limites firmes de importação, reserva ou seguimento P/Q, acrescentar e validar esses serviços antes de anunciá-los.
+5. **Entregar o agente.** Fornecer a versão congelada, o esquema de limites e exemplos de relatórios para integração posterior, reproduzíveis sem treinador ou coordenador.
 
 O artigo pode ser avaliado de forma independente com B1–B6. Os critérios de integração não exigem treinar neste repositório o agregador de veículos, o controlador PV, os coordenadores ou uma LLM.

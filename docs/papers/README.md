@@ -1,6 +1,6 @@
 # Plano de publicações sobre controle hierárquico
 
-15/12/2026 · Quatro artigos de revista (J1–J4) e um de conferência (C1). Os identificadores indicam a linha científica, sem impor a ordem de submissão. Os títulos e as contribuições são propostas a validar.
+16/12/2026 · Quatro artigos de revista (J1–J4) e um de conferência (C1). Os identificadores indicam a linha científica, sem impor a ordem de submissão. Os títulos e as contribuições são propostas a validar.
 
 **Este repositório desenvolve [J1 — BESS](j1-bess.md).** Os outros quatro planos registram as interfaces e os experimentos previstos para projetos separados. A versão atual substitui, para fins de planejamento, a sequência histórica que previa uma revisão como quinto trabalho. Uma eventual revisão fica fora destes cinco artigos.
 
@@ -10,7 +10,7 @@ Quais informações e decisões precisam ser compartilhadas para que recursos lo
 
 | Plano | Unidade de decisão | Principal comparação | Entrega reutilizável |
 |---|---|---|---|
-| [J1 · BESS](j1-bess.md) | P/Q por fase e trajetória do SoC | MPC com regra versus correção residual com restrição de tensão | Agente com dois modos e histórico contínuo |
+| [J1 · BESS](j1-bess.md) | P/Q por fase e trajetória do SoC | MPC com regra versus correção residual com restrição de tensão | BESS autônomo com limites opcionais de P e relatório de execução |
 | [C1 · PV](c1-pv.md) | Curvas Volt-Var e Volt-Watt | Curvas fixas, otimizadas e adaptativas | Biblioteca de curvas e disponibilidade de P/Q |
 | [J2 · EV](j2-ev.md) | Potência por sessão ao longo do tempo | Adiamento nominal versus flexibilidade recuperável sob incerteza | Agregador com prazos e oferta de recuperação |
 | [J3 · Nó](j3-node.md) | Distribuição de serviços entre recursos | Preço, envelopes e trajetórias com compromissos | Nó que oferece perfis no transformador |
@@ -18,9 +18,9 @@ Quais informações e decisões precisam ser compartilhadas para que recursos lo
 
 ## Dependências e ordem de execução
 
-1. **Começar em J1.** Fechar sinais, unidades, instantes, identificação de serviços e separação entre solicitação e entrega. O artigo pode terminar com um emissor programado e perturbações externas.
+1. **Começar em J1.** Validar autonomia e testar limites operacionais (C) separadamente. Fixar sinais, unidades, instantes e distinção entre base, proposta e execução.
 2. **Conduzir C1 e J2 em paralelo quando possível.** Reutilizar o contrato e os casos de teste. Cada trabalho precisa de uma referência própria e pode avançar sem um coordenador treinado.
-3. **Integrar em J3.** Fixar versões dos três controladores. Uma regra provisória permite depuração enquanto um agente está em desenvolvimento. Identificar substituições nos resultados. Verificar no medidor do transformador a entrega de cada perfil agregado.
+3. **Integrar em J3.** Acrescentar negociação de serviços (D) e comparar C com C + D. Fixar versões dos três controladores. Uma regra provisória permite depuração enquanto um agente está em desenvolvimento. Identificar substituições nos resultados. Verificar no medidor do transformador a entrega de cada perfil agregado.
 4. **Escalar em J4.** Reproduzir o nó em posições eletricamente distintas, criar restrições compartilhadas e variar o conteúdo das ofertas. O experimento de escala exige mais de um nó com flexibilidade controlável.
 
 | Trabalho | O que fica fora da alegação principal |

@@ -43,17 +43,32 @@ CONTROLLERS = ("idle", "mpc", "mpc_perfect", "volt_var_watt", "phase_balance", "
                *(f"edge_{name}" for name in (*OBJECTIVES, "all")), "mpc+volt_var_watt", "mpc+phase_balance")
 
 
+def runs(name, root):
+    """Expand residual_sac/run or sac/objective/run into architecture and seed paths."""
+    if name.startswith("residual_sac/"):
+        folder, pattern = root / "unbalance" / name, "seed_*/actor.pt"
+    elif name.startswith("sac/"):
+        _, objective, run = name.split("/")
+        folder, pattern = root / objective / "sac" / run, "*/seed_*/actor.pt"
+    else:
+        return [name]
+    paths = sorted(folder.glob(pattern))
+    if not paths:
+        raise FileNotFoundError(folder / pattern)
+    return [f"{name}/{path.parent.relative_to(folder).as_posix()}" for path in paths]
+
+
 def policy(name, case, bess, scaling):
     """Callable (measurements) -> (lanes, 3, 2) per-phase BESS power.
 
     "<base>+<rule>": the base controller sets the net power; the rule adds only its reactive power and
     its power moved between phases (its active power minus the phase mean), which need little energy.
     """
-    if name.startswith("residual_sac/"):  # residual_sac/<run>: its seed_42 checkpoint
-        return residual_policy(case_folder(case.path) / "unbalance" / name / "seed_42/actor.pt", case, bess)
-    if name.startswith("sac/"):  # sac/<objective>/<run>: the seed_42 MLP checkpoint of that SAC run
-        return sac_policy(case_folder(case.path) / name.split("/")[1] / "sac" / name.split("/")[2] / "mlp/seed_42/actor.pt",
-                          case, bess)
+    if name.startswith("residual_sac/"):
+        return residual_policy(case_folder(case.path) / "unbalance" / name / "actor.pt", case, bess)
+    if name.startswith("sac/"):
+        _, objective, path = name.split("/", 2)
+        return sac_policy(case_folder(case.path) / objective / "sac" / path / "actor.pt", case, bess)
     if "+" in name:
         base, extra = (policy(part, case, bess, scaling) for part in name.split("+"))
         def combined(m):
@@ -236,7 +251,9 @@ def main(names=CONTROLLERS):
     case = load_case(config.case_path)
     bess = next(item.config for item in case.bess if item.id == config.bess_id)
     selected = windows(case, config)
-    frame = pd.concat([pd.DataFrame(evaluate(name, case, config, bess, selected)) for name in names])
+    root = case_folder(config.case_path)
+    frame = pd.DataFrame(row for name in names for run in runs(name, root)
+                         for row in evaluate(run, case, config, bess, selected))
     summary = frame.groupby("controller", sort=False).agg(
         cost=("cost", "sum"), voltage_excess_pu_h=("voltage_excess_pu_h", "sum"), vuf_excess_pct_h=("vuf_excess_pct_h", "sum"),
         overload_frac_h=("overload_frac_h", "sum"), overload_hours=("overload_hours", "sum"), loading_max=("loading_max", "max"),
@@ -248,10 +265,18 @@ def main(names=CONTROLLERS):
                    "net_error_mae_kw", "phase_error_mae_kw", "saturation_time_pct"):
         summary[column] = (frame[column] * weights).groupby(frame["controller"], sort=False).sum()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    output = case_folder(config.case_path) / "grid" / "comparisons" / f"{stamp}_{WINDOWS}_{'_'.join(names).replace('/', '-') if len(names) < 3 else 'all'}"
+    output = root / "grid" / "comparisons" / f"{stamp}_{WINDOWS}_{'_'.join(names).replace('/', '-') if len(names) < 3 else 'all'}"
     output.mkdir(parents=True)
     frame.to_csv(output / "windows.csv", index=False)
+    w = config.grid["weights"]
+    summary["combined_cost"] = (summary.cost + w["voltage"] * summary.voltage_excess_pu_h
+                                + w["unbalance"] * summary.vuf_excess_pct_h + w["overload"] * summary.overload_frac_h)
     summary.to_csv(output / "summary.csv")
+    seeds = summary[summary.index.str.contains(r"/seed_\d+$")].copy()
+    if not seeds.empty:
+        seeds.index = seeds.index.str.rsplit("/seed_", n=1, expand=True).set_names(["controller", "seed"])
+        seeds.to_csv(output / "seeds.csv")
+        seeds.groupby(level=0).agg(["mean", "std", "min", "max"]).to_csv(output / "statistics.csv")
     print(summary.round(3).to_string())
     print(f"results in {output}")
 

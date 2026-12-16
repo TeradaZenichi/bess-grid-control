@@ -16,11 +16,13 @@ Artigo de revista · Projeto futuro · [Índice de publicações](README.md) · 
 
 | Entrada | Capacidade inicial | Verificação antes de prometer o serviço |
 |---|---|---|
-| [J1 · BESS](j1-bess.md) | Escolha de modo, potência base e previsão de perdas | Verificar reserva e inversor. Só contratar potência firme se existir modo validado de seguimento ou limite |
+| [J1 · BESS](j1-bess.md) | Operação autônoma, faixa de P total, SoC, potência base e execução por fase | Acrescentar ofertas com custo de oportunidade e recuperação. Validar seguimento e reserva antes de assumir compromissos firmes |
 | [J2 · EVSE](j2-ev.md) | Perfis agregados de recarga e recuperação | Testar energia por prazo, fase e alocação por sessão |
 | [C1 · PV](c1-pv.md) | Curvas validadas e pares P/Q sob previsão | Confirmar capacidade, corte permitido e variação da geração |
 
 Criar um cenário derivado com os três controles disponíveis. Usar T4 como primeiro nó. O medidor de baixa tensão já contém o efeito dos recursos. Para formar a previsão, decompor a carga restante e reintroduzir cada plano uma única vez. Validar o fluxo e medir o resultado no terminal correto. Não usar tensões internas como entradas se forem reservadas à avaliação.
+
+O nó traduz os limites do transformador em faixas locais (C), considerando cargas, geração, perdas e fases. Quando precisar de uma entrega específica, solicita ofertas (D) e confirma o serviço agregado após obter os aceites locais.
 
 Começar com um operador comum e compromissos explícitos. Um emissor externo simula os pedidos da rede. Treinar apenas o coordenador quando a variante usar RL. Cada agente mantém seu SoC, energia pendente e histórico ao longo da simulação. Em uma segunda rodada, trocar um parceiro por outra versão congelada para medir dependência entre políticas.
 
@@ -29,7 +31,7 @@ Começar com um operador comum e compromissos explícitos. Um emissor externo si
 | Ensaio | Comparação controlada | Resultado |
 |---|---|---|
 | N1 · Conflitos | Tarifas comuns, excedente solar limitado, saída próxima de EV e fase congestionada. Repetir com e sem coordenação | Identificar quem cedeu flexibilidade, custo adicional e eventual novo pico |
-| N2 · Informação | Mesmo otimizador com preço, referência de potência, envelope instantâneo e trajetórias com recuperação. Fixar sensores e previsões | Relação entre informação transmitida, pedidos realizáveis, recusas e falhas após aceite |
+| N2 · Informação | Mesmo otimizador com preço, referência de potência, limites isolados (C) e limites com negociação de trajetórias e recuperação (C + D). Fixar sensores e previsões | Relação entre informação transmitida, pedidos realizáveis, recusas e falhas após aceite |
 | N3 · Método | Mesmo catálogo com regra de prioridade, MPC nodal e RL. Adicionar despacho conjunto com acesso às decisões individuais | Separar perdas pela agregação de perdas pela escolha do coordenador |
 | N4 · Robustez | Recusa do recurso, mudança de parceiro, saída antecipada, previsão PV incorreta, atraso ou perda de mensagem | Tempo de recuperação, déficit, oscilação de comandos e contingência acionada |
 | N5 · Supervisão opcional | MPC direto e LLM com o mesmo MPC. Fornecer objetivos estruturados e depois pedidos textuais novos | Identificar ganhos de interpretação, planos rejeitados, chamadas de ferramentas e latência |

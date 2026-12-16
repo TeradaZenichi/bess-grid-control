@@ -50,6 +50,7 @@ class LocalObservation:
         self.flat_size = history_steps * (len(FEATURE_NAMES) + 1)
         self.timezone = ZoneInfo(timezone_name)
         self.prices = None  # buy price Series indexed by UTC timestamp; None repeats the current price
+        self.node_forecast = None  # shared causal hourly forecasts in offline evaluations
         from ..base import Config
         self.forecast = vars(Config.controller("mpc"))  # node load forecast settings, as in the MPC
         self.reset()
@@ -63,11 +64,11 @@ class LocalObservation:
         """Add the current sample and return the padded history and validity mask."""
         timestamp = datetime.fromisoformat(str(observation["timestamp"]))
         timestamp = timestamp.replace(tzinfo=timestamp.tzinfo or timezone.utc).astimezone(timezone.utc)
-        values = self._features(observation, timestamp)
         if self.last_timestamp and timestamp not in (
             self.last_timestamp, self.last_timestamp + timedelta(hours=float(observation["dt_h"]))
         ):
-            self.history.clear()
+            self.reset()
+        values = self._features(observation, timestamp)
         if timestamp == self.last_timestamp:
             self.history.pop()
         self.history.append(values)
@@ -98,13 +99,18 @@ class LocalObservation:
         if self.prices is not None:
             times = pd.Timestamp(timestamp) + pd.to_timedelta(np.arange(1, 25), unit="h")
             ahead = self.prices.to_numpy()[np.minimum(self.prices.index.searchsorted(times), len(self.prices) - 1)]
-        day, base, settings = round(24 / observation["dt_h"]), self.scaling.s_base_kva, self.forecast
-        if timestamp == self.last_timestamp:
-            self.loads.pop()
-        self.loads = (self.loads + [(-p.sum() - sum(state["previous_p_pu"].values())) * base])[-settings["history_days"] * day:]
-        future = (pd.Timestamp(timestamp) + pd.to_timedelta(np.arange(1, day + 1) * observation["dt_h"], unit="h"))
-        weekdays = future.tz_convert(self.timezone.key).day_of_week
-        loads = forecast(np.array(self.loads), weekdays, settings["forecast"], day=day, days=settings["forecast_days"])
+        if self.node_forecast is not None:
+            loads = self.node_forecast.loc[timestamp].to_numpy()
+        else:
+            dt, settings = observation["dt_h"], self.forecast
+            day = round(24 / dt)
+            if timestamp == self.last_timestamp:
+                self.loads.pop()
+            measured = (-p.sum() - sum(state["previous_p_pu"].values())) * self.scaling.s_base_kva
+            future = pd.Timestamp(timestamp) + pd.to_timedelta(np.arange(day) * dt, unit="h")
+            weekdays = future.tz_convert(self.timezone.key).day_of_week
+            loads = forecast(np.array(self.loads or [measured]), weekdays, settings["forecast"], day=day, days=settings["forecast_days"])
+            self.loads = (self.loads + [measured])[-settings["history_days"] * day:]
         return np.concatenate((
             self.scaling.voltage(voltage), np.column_stack((np.sin(relative), np.cos(relative))).ravel(),
             *imported, loading / 100,

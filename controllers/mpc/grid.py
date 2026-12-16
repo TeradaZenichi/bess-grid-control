@@ -98,11 +98,11 @@ def idle_signals(case, bess, view, *, measured=False):
 
 def sensitivities(case, bess, view, settings):
     """Constant derivatives of the signals with respect to (p_a, p_b, p_c, q_a, q_b, q_c), per kW or kvar."""
-    path = cache_folder(case.path) / f"grid_sensitivity_{bess['id']}.npz"
+    train = np.concatenate([np.arange(w["start_step"], w["end_step_exclusive"]) for w in split_episodes(case)[0]])
+    samples = train[np.linspace(0, len(train) - 1, settings["sensitivity_samples"]).astype(int)]
+    path = cache_folder(case.path) / f"grid_sensitivity_train_{bess['id']}_{len(samples)}_{settings['sensitivity_kw']}.npz"
     if path.exists():
         return dict(np.load(path))
-    year = np.flatnonzero(pd.DatetimeIndex(case.timestamps).year == case.config["training_split"]["year"])
-    samples = year[np.linspace(0, len(year) - 1, settings["sensitivity_samples"]).astype(int)]
     delta, sums = settings["sensitivity_kw"], {}
     for chunk in np.array_split(samples, -(-len(samples) // 16)):
         env = MicrogridEnv(case, num_envs=12 * len(chunk), device="cpu", dtype=torch.float64)
