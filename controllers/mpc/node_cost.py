@@ -7,8 +7,7 @@ from scipy.optimize import linprog
 
 from opendss_environment import TotalAction
 
-from ..base import BaseController, Config
-from .forecast import forecast
+from ..base import BaseController, Config, shared_case
 
 
 class PowerLimits:
@@ -82,33 +81,20 @@ def plan(load, buy, sell, energy, bess, dt, terminal_price, wear, limits=None):
 
 
 class NodeCostMPC(PowerLimits, BaseController):
-    """Measure the node load, forecast it, solve the LP and apply the first step."""
+    """The batched economic MPC (grid.EconomicMPC) on named observations: the same forecasts and current-step
+    estimate as in the Torch comparisons, so both simulators run the same controller."""
 
     def __init__(self, bess, settings=None, *, scaling=None):
+        from .grid import EconomicMPC  # late import: grid imports this module
         self.parameters, self.scaling = deepcopy(bess), scaling
         self.config = Config.controller("mpc", settings)
-        self.id, self.bus = bess["id"], bess["bus"]
-        self.extra_features = ("grid", "branches")
-        self.prices = None  # DataFrame with buy and sell columns per UTC timestamp, set by the evaluator
-        self.reset()
-
-    def reset(self):
-        self.history = []
+        self.id, self.bus, self.extra_features = bess["id"], bess["bus"], ()
+        case = shared_case(self.config.case_path)
+        self.mpc = EconomicMPC(case, self.parameters, {}, settings=settings)
+        self.steps = pd.Series(range(len(case.timestamps)), index=pd.DatetimeIndex(case.timestamps))
 
     def act(self, observation, objective=None):
-        c, b = self.config, self.parameters
-        dt, base = observation["dt_h"], observation["base"]["s_base_kva"]
-        state = observation["components"]["bess"][self.id]
-        imported = -sum(row["p_flow_pu"] for row in observation["branches"]  # the meter (T4), not the feeder cables
-                        if row["element"].lower() == self.scaling.meter_element.lower()
-                        and row["terminal"] == self.scaling.meter_terminal) * base
-        load = imported - sum(state["previous_p_pu"].values()) * base
-        day = round(24 / dt)
-        self.history = (self.history + [load])[-c.history_days * day:]
-        times = pd.Timestamp(observation["timestamp"]) + pd.to_timedelta(np.arange(c.horizon_hours * day // 24) * dt, unit="h")
-        prices = self.prices.reindex(times, method="ffill")
-        weekdays = times[1:].tz_convert(c.observation_timezone).day_of_week
-        loads = np.concatenate(([load], forecast(np.array(self.history), weekdays, c.forecast, day=day, days=c.forecast_days)))
-        power = plan(loads, prices["buy"].to_numpy(), prices["sell"].to_numpy(), state["soc_before_frac"] * b["e_cap_kwh"],
-                     b, dt, c.terminal_price, c.degradation, self.horizon_limits(times))
-        return TotalAction(float(power[0]) / base)
+        self.mpc.windows = self.windows
+        soc = observation["components"]["bess"][self.id]["soc_before_frac"]
+        power = self.mpc.act([self.steps[pd.Timestamp(observation["timestamp"])]], [soc])[0, :, 0].sum()
+        return TotalAction(float(power) / observation["base"]["s_base_kva"])

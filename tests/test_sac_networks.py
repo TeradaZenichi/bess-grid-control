@@ -6,24 +6,34 @@ import unittest
 import numpy as np
 import torch
 
-from controllers.normalization import ObservationScaling
+from controllers.sac import Config
+from controllers.sac.actions import ActivePowerActions, bess_actions
 from controllers.sac.architectures import MLP
-from controllers.sac.controller import SACController
-from controllers.sac.networks import Actor, Critic, observation_batch
+from controllers.sac.networks import Actor, Critic
 from controllers.sac.observation import FEATURE_NAMES
 from controllers.sac.train import SACTrainer
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BESS = json.loads((ROOT / "data/switzerland/5bus/devices.json").read_text())["bess"][0]
-SCALING = ObservationScaling(s_base_kva=1000)
 
 
-def state(architecture):
+def make_actor(settings):
+    """Actor of the given SAC settings, as SACTrainer.prepare builds it; returns actor, config and input size."""
+    config = Config(settings)
+    actions = bess_actions(BESS, 1000, config)
+    size = config.history_steps * (len(FEATURE_NAMES) + 1) if config.flatten else len(FEATURE_NAMES)
+    actor = Actor(config.network, size, actions.action_space.shape[0], config)
+    if isinstance(actions, ActivePowerActions):
+        actor.power_actions = actions
+    return actor, config, size
+
+
+def batch(architecture, count=4):
     if architecture == "mlp":
-        return np.linspace(-1, 1, 648, dtype=np.float32)
-    return {"history": np.linspace(-1, 1, 640, dtype=np.float32).reshape(8, 80),
-            "mask": np.array([False] * 5 + [True] * 3)}
+        return torch.from_numpy(np.stack([np.linspace(-1, 1, 648, dtype=np.float32)] * count))
+    return {"history": torch.from_numpy(np.linspace(-1, 1, 640, dtype=np.float32).reshape(1, 8, 80).repeat(count, 0)),
+            "mask": torch.tensor([[False] * 5 + [True] * 3] * count)}
 
 
 class SACNetworksTest(unittest.TestCase):
@@ -34,7 +44,7 @@ class SACNetworksTest(unittest.TestCase):
         mask = torch.ones(5, 8, dtype=torch.bool)
         for arch in ("mlp", "gru"):
             obs = torch.cat((history.flatten(1), mask), 1) if arch == "mlp" else {"history": history, "mask": mask}
-            policy = SACController(BESS, {"action_mode": "p_soc", "architecture": arch, "dt_h": 0.25}, scaling=SCALING)
+            policy = SimpleNamespace(actor=make_actor({"action_mode": "p_soc", "architecture": arch, "dt_h": 0.25})[0])
             u = torch.ones(5, 1, requires_grad=True)
             low, high = (policy.actor.project(obs, x).flatten() * 40 for x in (-u, u))
             torch.testing.assert_close(low, torch.tensor([0., -19., -40., -40., -40.]))
@@ -44,7 +54,6 @@ class SACNetworksTest(unittest.TestCase):
             self.assertTrue(torch.isfinite(log_prob).all())
             high.sum().backward()
             self.assertTrue((u.grad > 0).all())
-            self.assertEqual(policy.command(np.array([0.25])).p_pu, 0.01)
 
     def test_optimizer_groups_and_positive_learnable_alpha_reset_with_networks(self):
         trainer = SACTrainer()
@@ -69,10 +78,10 @@ class SACNetworksTest(unittest.TestCase):
     def test_actor_twin_critics_shapes_gradients_and_independence(self):
         for architecture in ("mlp", "gru"):
             with self.subTest(architecture=architecture):
-                controller = SACController(BESS, {"architecture": architecture, "action_mode": "per_phase"}, scaling=SCALING)
-                critics = [Critic(controller.architecture, controller.input_size, controller.action_size,
-                                  controller.architecture_config) for _ in range(2)]
-                observations = observation_batch([state(architecture)] * 4)
+                actor, config, size = make_actor({"architecture": architecture, "action_mode": "per_phase"})
+                controller = SimpleNamespace(actor=actor)
+                critics = [Critic(config.network, size, 6, config) for _ in range(2)]
+                observations = batch(architecture)
                 actions, log_prob = controller.actor(observations)
                 deterministic, _ = controller.actor(observations, deterministic=True)
                 torch.testing.assert_close(controller.actor.deterministic_action(observations), deterministic,
@@ -97,17 +106,6 @@ class SACNetworksTest(unittest.TestCase):
         action, log_prob = actor(torch.zeros(3, 4), deterministic=True)
         self.assertTrue(torch.isfinite(log_prob).all())
         torch.testing.assert_close(action, torch.tensor([[1., -1.]] * 3))
-
-    def test_normalized_requests_convert_to_network_pu_in_action_order(self):
-        controller = SACController(BESS, {"action_mode": "per_phase"}, scaling=SCALING)
-        command = controller.command(np.array([1, -1, 0, -1, 1, 0]))
-        np.testing.assert_allclose(list(command.p_pu.values()), [0.04 / 3, -0.04 / 3, 0])
-        np.testing.assert_allclose(list(command.q_pu.values()), [-0.05 / 3, 0.05 / 3, 0])
-        aggregate = SACController(BESS | {"dispatch_mode": "aggregate"}, {"action_mode": "per_phase"}, scaling=SCALING)
-        command = aggregate.command(np.array([-1, 1]))
-        self.assertEqual(aggregate.action_size, 2)
-        self.assertAlmostEqual(command.p_pu, -0.04)
-        self.assertAlmostEqual(command.q_pu, 0.05)
 
 
 if __name__ == "__main__":

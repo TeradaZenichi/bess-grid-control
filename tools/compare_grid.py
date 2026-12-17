@@ -16,10 +16,10 @@ import sys
 import numpy as np
 import pandas as pd
 import torch
-from powerflow_torch_environment import MicrogridEnv, TensorAction, load_case
+from powerflow_torch_environment import MicrogridEnv, TensorAction
 
 from controllers import rules
-from controllers.base import Config, case_folder, node_scope, wear_terms
+from controllers.base import Config, case_folder, node_scope, shared_case, wear_terms
 from controllers.episodes import split_episodes
 from controllers.mpc.grid import EconomicMPC, EdgeMPC, GridMPC, GridView
 from controllers.normalization import ObservationScaling
@@ -149,8 +149,9 @@ def windows(case, config):
     return [{"month": 0, "start_step": int(steps[0]), "episode_steps": len(steps)}]
 
 
-def evaluate(name, case, config, bess, selected):
-    """Closed-loop run of one controller on all windows (one lane each); one row of metrics per window."""
+def evaluate(name, case, config, bess, selected, commands=None):
+    """Closed-loop run of one controller on all windows (one lane each); one row of metrics per window.
+    commands: a list that receives the (lanes, 3, 2) command of each step (tools.evaluate_controller replays it)."""
     view, scaling = GridView(case, bess), ObservationScaling.from_case(case, bess["bus"])
     weights, parameters = wear_terms(config.degradation, bess, case.dt_h)
     node = node_scope(bess["bus"], (item.rsplit(".", 1)[0] for item in case.network.nodes))
@@ -176,6 +177,8 @@ def evaluate(name, case, config, bess, selected):
                         "edge": view.signals(obs.voltage_pu, diagnostics.terminals(obs.voltage_pu).current_amps),
                         "last": last}  # edge over the previous interval
         command = act(measurements)
+        if commands is not None:
+            commands.append(command)
         base = getattr(act, "base", command[..., 0].sum(axis=1))  # read with the command, before the index advances
         bess_action = env.zero_bess.clone()
         bess_action[:, view.target] = torch.as_tensor(command, dtype=env.dtype) / env.base_kva
@@ -225,7 +228,7 @@ def evaluate(name, case, config, bess, selected):
 
 def main(names=CONTROLLERS):
     config = Config.controller("mpc")
-    case = load_case(config.case_path)
+    case = shared_case(config.case_path)
     bess = next(item.config for item in case.bess if item.id == config.bess_id)
     selected = windows(case, config)
     root = case_folder(config.case_path)

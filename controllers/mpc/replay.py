@@ -23,6 +23,25 @@ from .node_cost import plan
 LANES = 64
 
 
+def idle_run(case, record, controllers=None):
+    """Run the idle battery over the whole series in LANES lanes. record(env, before, info) returns arrays of
+    (lanes, ...) for one step (before: the observation at its start); each is stored at the step of its lane."""
+    env = MicrogridEnv(case, num_envs=LANES, device="cpu", dtype=torch.float64, controllers=controllers)
+    steps = len(case.timestamps)
+    length = -(-steps // LANES)
+    starts = np.minimum(np.arange(LANES) * length, steps - 1)
+    counts = np.minimum(length, steps - starts)
+    env.reset(start_step=starts.tolist(), episode_steps=counts.tolist())
+    result = {}
+    for k in range(length):
+        before = env.observe()
+        _, _, _, _, info = env.step(TensorAction(), full_info=True)
+        lanes = np.flatnonzero(k < counts)
+        for name, value in record(env, before, info).items():
+            result.setdefault(name, np.zeros((steps, *value.shape[1:])))[starts[lanes] + k] = value[lanes]
+    return result
+
+
 def node_load(case, bess):
     """Node import (kW) with the BESS idle, recovered from the node cost of each step."""
     path = cache_folder(case.path) / f"node_meter_load_{bess['id']}.csv.gz"
@@ -30,19 +49,9 @@ def node_load(case, bess):
         return pd.read_csv(path)["load_kw"].to_numpy()
     scope = {bess["id"]: {"devices": {"bess": [bess["id"]]}}
              | node_scope(bess["bus"], (item.rsplit(".", 1)[0] for item in case.network.nodes))}
-    env = MicrogridEnv(case, num_envs=LANES, device="cpu", dtype=torch.float64, controllers=scope)
-    steps = len(case.timestamps)
-    length = -(-steps // LANES)
-    starts = [min(lane * length, steps - 1) for lane in range(LANES)]
-    env.reset(start_step=starts, episode_steps=[min(length, steps - start) for start in starts])
-    load = np.zeros(steps)
-    for k in range(length):
-        _, _, _, _, info = env.step(TensorAction(), full_info=False)
-        reward = info["rewards"]["controllers"][bess["id"]].numpy()
-        for lane, start in enumerate(starts):
-            if start + k < min(start + length, steps):
-                buy, sell = case.prices[start + k]
-                load[start + k] = -reward[lane] / case.dt_h / (buy if reward[lane] < 0 else sell)
+    reward = idle_run(case, lambda env, before, info: {"r": info["rewards"]["controllers"][bess["id"]].numpy()}, scope)["r"]
+    buy, sell = np.asarray(case.prices).T
+    load = -reward / case.dt_h / np.where(reward < 0, buy, sell)
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"timestamp": case.timestamps, "load_kw": load}).to_csv(path, index=False)
     return load
@@ -60,19 +69,8 @@ def measured_load(case, bess):
     positions = range((scaling.meter_terminal - 1) * element.conductors, scaling.meter_terminal * element.conductors)
     columns = [position for position in positions if element.nodes[position] >= 0
                and network.nodes[element.nodes[position]].rsplit(".", 1)[1] in "123"]
-    env = MicrogridEnv(case, num_envs=LANES, device="cpu", dtype=torch.float64)
-    steps = len(case.timestamps)
-    length = -(-steps // LANES)
-    starts = [min(lane * length, steps - 1) for lane in range(LANES)]
-    env.reset(start_step=starts, episode_steps=[min(length, steps - start) for start in starts])
-    load = np.zeros(steps)
-    for k in range(length):
-        obs = env.observe()
-        imported = -env.sim.diagnostics.terminals(obs.voltage_pu).power_kva[:, meter, columns, 0].sum(dim=1).numpy()
-        env.step(TensorAction(), full_info=False)
-        for lane, start in enumerate(starts):
-            if start + k < min(start + length, steps):
-                load[start + k] = imported[lane]
+    load = idle_run(case, lambda env, before, info: {"load": -env.sim.diagnostics.terminals(before.voltage_pu)
+                                                     .power_kva[:, meter, columns, 0].sum(dim=1).numpy()})["load"]
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"timestamp": case.timestamps, "load_kw": load}).to_csv(path, index=False)
     return load

@@ -25,7 +25,7 @@ from ..normalization import ObservationScaling
 from ..sac.observation import calendar_features
 from .forecast import forecast
 from .node_cost import PowerLimits, plan as node_plan
-from .replay import LANES, current_load, measured_load, node_load, past
+from .replay import current_load, idle_run, measured_load, node_load, past
 
 
 SIDES = 8  # polygon sides for the norm of a complex signal
@@ -76,21 +76,11 @@ def idle_signals(case, bess, view, *, measured=False):
     path = cache_folder(case.path) / f"grid_idle{'_measured' * measured}_{bess['id']}.npz"
     if path.exists():
         return dict(np.load(path))
-    env = MicrogridEnv(case, num_envs=LANES, device="cpu", dtype=torch.float64)
-    steps = len(case.timestamps)
-    length = -(-steps // LANES)
-    starts = [min(lane * length, steps - 1) for lane in range(LANES)]
-    env.reset(start_step=starts, episode_steps=[min(length, steps - start) for start in starts])
-    result = {}
-    for k in range(length):
-        obs = env.observe()
-        before = view.signals(obs.voltage_pu, env.sim.diagnostics.terminals(obs.voltage_pu).current_amps)
-        _, _, _, _, info = env.step(TensorAction(), full_info=True)
-        values = before if measured else view.signals(info["executed_voltage_pu"], info["branches"].current_amps)
-        for lane, start in enumerate(starts):
-            if start + k < min(start + length, steps):
-                for name, value in zip(("magnitude", "negative", "current"), values):
-                    result.setdefault(name, np.zeros((steps, *value.shape[1:])))[start + k] = value[lane]
+    def record(env, before, info):
+        values = (view.signals(before.voltage_pu, env.sim.diagnostics.terminals(before.voltage_pu).current_amps) if measured
+                  else view.signals(info["executed_voltage_pu"], info["branches"].current_amps))
+        return dict(zip(("magnitude", "negative", "current"), values))
+    result = idle_run(case, record)
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, **result)
     return result

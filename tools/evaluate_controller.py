@@ -1,4 +1,5 @@
-"""Evaluate fixed controllers by local calendar year and save executed results."""
+"""OpenDSS cross-check by local calendar year: the economic MPC in closed loop, or (evaluation.replay) the per-phase
+commands any tools.compare_grid controller gave in the Torch environment, applied open loop."""
 import csv
 from datetime import datetime, timezone
 import gzip
@@ -6,14 +7,15 @@ import json
 from pathlib import Path
 import shutil
 from time import perf_counter
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 
-from controllers import CONTROLLER_TYPE, Controller
-from controllers.base import Config, node_scope
+from controllers.base import Config, node_scope, shared_case
+from controllers.mpc.node_cost import NodeCostMPC
 from controllers.normalization import ObservationScaling
-from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, Reward
+from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, PhaseAction, Reward
 from opendss_environment.results_scripts.summary import save_summary
 
 
@@ -38,35 +40,42 @@ def year_windows(config, groups=None):
     return windows
 
 
-def run_year(config, group, year, start, steps, expected_steps, folder, *, checkpoint=None):
+class Replay:
+    """Per-phase commands recorded by tools.compare_grid in the Torch environment, applied open loop."""
+
+    def __init__(self, bess, scaling, commands):
+        self.id, self.bus, self.scaling, self.commands = bess["id"], bess["bus"], scaling, iter(commands)
+        self.config, self.extra_features = SimpleNamespace(bus=None), ()
+
+    def act(self, observation, objective=None):
+        p, q = next(self.commands)[0].T / observation["base"]["s_base_kva"]
+        return PhaseAction(dict(zip("abc", p.tolist())), dict(zip("abc", q.tolist())))
+
+
+def torch_commands(name, config, start, steps):
+    """Commands of a tools.compare_grid controller (e.g. residual_sac/<run>/seed_42) over one Torch window."""
+    from tools import compare_grid
+    case, commands = shared_case(config.case_path), []
+    bess = next(item.config for item in case.bess if item.id == config.bess_id)
+    window = {"month": 0, "start_step": start, "episode_steps": steps}
+    compare_grid.evaluate(name, case, Config.controller("mpc"), bess, [window], commands)
+    return commands
+
+
+def run_year(config, group, year, start, steps, expected_steps, folder, *, replay=None):
     started = perf_counter()
     folder.mkdir(parents=True)
     env = MicrogridEnv(EnvironmentConfig(config.case_path, steps, start_step=start))
     try:
         observation, _ = env.reset(seed=config.seed)
-        if checkpoint is not None:
-            from controllers.sac.controller import SACController
-            policies = [SACController.from_checkpoint(config.bess(env.data), checkpoint)]
+        if replay:
+            bess = config.bess(env.data)
+            policies = [Replay(bess, ObservationScaling.from_environment(env, bess["bus"]),
+                               torch_commands(replay, config, start, steps))]
         else:
-            if CONTROLLER_TYPE == "sac":
-                import torch
-                torch.manual_seed(config.seed)
-            policies = [Controller(device, config.evaluation["controller_settings"],
-                                   scaling=ObservationScaling.from_environment(env, device["bus"]))
+            policies = [NodeCostMPC(device, config.evaluation["controller_settings"],
+                                    scaling=ObservationScaling.from_environment(env, device["bus"]))
                         for device in env.data["devices"].get("bess", [])]
-        prices = pd.DataFrame({"buy": env.data["prices"], "sell": env.data["sell_prices"]},
-                              index=pd.to_datetime(env.data["timestamps"], utc=True))
-        for policy in policies:
-            if hasattr(policy, "observations"):
-                from powerflow_torch_environment import load_case
-                from controllers.mpc.replay import node_forecast
-                case = load_case(config.case_path)
-                loads = node_forecast(case, policy.parameters, vars(Config.controller("mpc")), config.observation_timezone)
-                policy.observations.node_forecast = pd.DataFrame(loads, index=case.timestamps)
-                prices = pd.DataFrame(case.prices, index=case.timestamps, columns=["buy", "sell"])
-                policy.observations.prices = prices["buy"]
-            if hasattr(policy, "prices"):
-                policy.prices = prices
         env.reward_function = Reward(controllers={policy.id: {"devices": {"bess": [policy.id]}}
                                                   | node_scope(policy.bus, env.current_bus_voltages_pu)
                                                   for policy in policies})
@@ -119,15 +128,13 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, check
         }
         metadata = {
             "controller_type": config.controller_type,
-            "policy_status": "trained" if checkpoint is not None else "untrained" if CONTROLLER_TYPE == "sac" else CONTROLLER_TYPE,
+            "policy_status": f"replay {replay}" if replay else "mpc",
             "config": vars(config), "start_step": start, "start": results["timestamps"].iloc[0].isoformat(),
             "end_exclusive": (results["timestamps"].iloc[-1] + pd.Timedelta(hours=env.dt)).isoformat(),
             "reset_each_year": True, "devices": env.data["devices"],
             "controller_settings": {policy.id: vars(policy.config) for policy in policies},
             "scaling": {policy.id: vars(policy.scaling) for policy in policies}, "metrics": metrics,
         }
-        if checkpoint is not None:
-            metadata["checkpoint_validation"] = checkpoint["evaluation"]
         (folder / "evaluation.json").write_text(json.dumps(metadata, indent=2, allow_nan=False), encoding="utf-8")
         print(f"[{group}/{year}] saved {env.idx} steps in {metrics['elapsed_seconds']:.1f}s", flush=True)
         return metrics
@@ -138,22 +145,15 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, check
 def evaluate(settings=None, groups=None):
     config = Config.controller()
     config.evaluation.update(settings or {})
-    checkpoint = None
-    if path := config.evaluation.get("checkpoint"):
-        import torch
-        path = (ROOT / path).resolve()
-        config.evaluation["checkpoint"] = str(path)
-        checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-        config = Config.controller("sac", checkpoint["settings"] | {"evaluation": config.evaluation})
-        groups = ("test",) if groups is None else groups
-        policy_config = config
-    else:
-        policy_config = Config.controller(settings=config.evaluation["controller_settings"] | {
-            "case_path": config.case_path, "seed": config.seed,
-        })
+    replay = config.evaluation.get("replay")  # a tools.compare_grid controller, e.g. residual_sac/<run>/seed_42
+    groups = ("test",) if replay and groups is None else groups
+    policy_config = Config.controller(settings=config.evaluation["controller_settings"] | {
+        "case_path": config.case_path, "seed": config.seed,
+    })
     run = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
-    output = policy_config.output_path(f"evaluation_{run}", root=ROOT / config.evaluation["output_root"])
-    rows = [run_year(config, group, year, start, steps, expected, output / group / str(year), checkpoint=checkpoint)
+    trial = f"replay_{replay.replace('/', '-')}_{run}" if replay else f"evaluation_{run}"
+    output = policy_config.output_path(trial, root=ROOT / config.evaluation["output_root"])
+    rows = [run_year(config, group, year, start, steps, expected, output / group / str(year), replay=replay)
             for group, year, start, steps, expected in year_windows(config, groups)]
     frame = pd.DataFrame(rows)
     frame.to_csv(output / "comparison.csv", index=False)

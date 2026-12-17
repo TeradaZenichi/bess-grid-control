@@ -4,11 +4,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
 
 from controllers.base import Config
 from controllers.mpc.node_cost import NodeCostMPC
-from tools.evaluate_controller import evaluate, year_windows
+from tools.evaluate_controller import evaluate, torch_commands, year_windows
 
 
 class ControllerEvaluationTest(unittest.TestCase):
@@ -52,6 +53,16 @@ class ControllerEvaluationTest(unittest.TestCase):
                 self.assertIn("bess_b1_soc_frac", devices.columns)
                 self.assertIn("bess_b1_a_p_net_kw", devices.columns)
 
+    def test_replay_applies_the_torch_commands_open_loop(self):
+        self.assertEqual([c.shape for c in torch_commands("mpc", Config.controller(), 35040, 2)], [(1, 3, 2)] * 2)
+        command = np.array([[[5., 0.], [-3., 1.], [0., -2.]]])
+        with TemporaryDirectory() as directory, patch("tools.evaluate_controller.torch_commands", return_value=[command] * 4):
+            frame = evaluate({"output_root": directory, "step_limit": 4, "replay": "mpc"})
+            devices = pd.read_csv(next(Path(directory).rglob("sim_devices_timeseries.csv.gz")))
+            report = json.loads(next(Path(directory).rglob("evaluation.json")).read_text())
+        self.assertEqual((frame.group.tolist(), report["policy_status"]), (["test"], "replay mpc"))
+        executed = devices[[f"bess_b1_{p}_p_net_kw" for p in "abc"]].to_numpy()
+        np.testing.assert_allclose(executed, command[..., 0].repeat(4, 0), atol=1e-6)
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,13 +10,10 @@ import numpy as np
 import torch
 
 from controllers.episodes import split_episodes
-from controllers.base import Config
+from controllers.base import Config, shared_case
 from controllers.sac import Config as SACConfig
 from controllers.sac.torch_collection import stack_states
 from controllers.sac.train import SACTrainer, terminal_settlement
-from controllers.sac.controller import SACController
-from powerflow_torch_environment import load_case
-from tools.evaluate_controller import evaluate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +27,7 @@ def temporary_output(directory):
 
 class TrainingEpisodesTest(unittest.TestCase):
     def test_split_covers_every_training_year_row_once_in_chronological_order(self):
-        case = load_case(CASE)
+        case = shared_case(CASE)
         plan, validation = split_episodes(case)
         self.assertEqual(len(plan), 13)
         coverage = np.zeros(len(case.timestamps), dtype=int)
@@ -145,14 +142,8 @@ class TrainingEpisodesTest(unittest.TestCase):
             validations = [json.loads(row) for row in (output / "validation.jsonl").read_text().splitlines()]
             self.assertEqual([row["episode"] for row in validations], [1, 2, 3, 4])
             self.assertEqual(max(validations, key=lambda row: row["score"]), result["evaluation"])
-            trainer.actor = SACController.from_checkpoint(trainer.bess, checkpoint).actor.to(trainer.device)
+            trainer.actor.load_state_dict(checkpoint["actor"])
             self.assertAlmostEqual(trainer.evaluate()["score"], result["score"])
-            annual = evaluate({"checkpoint": result["checkpoint"], "step_limit": 2, "output_root": directory})
-            self.assertEqual(annual["year"].tolist(), [2024])
-            report, = Path(directory).rglob("evaluation.json")
-            metadata = json.loads(report.read_text())
-            self.assertEqual(metadata["policy_status"], "trained")
-            self.assertEqual(metadata["checkpoint_validation"]["score"], result["score"])
         monthly = result["evaluation"]["monthly"]
         self.assertEqual([(row["month"], row["steps"]) for row in monthly], [(1, 2), (2, 3)])
         self.assertAlmostEqual(result["score"], -sum(row["adjusted_cost"] for row in monthly) / 5)

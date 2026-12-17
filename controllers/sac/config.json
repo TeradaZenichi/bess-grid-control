@@ -10,7 +10,6 @@
   "alpha": 0.2,
   "gamma": 0.999,
   "tau": 0.005,
-  "nsteps": 1,
   "batch_size": 256,
   "warmup_steps": 1000,
   "learning_starts": 1000,

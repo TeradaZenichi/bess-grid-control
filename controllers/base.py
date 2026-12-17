@@ -1,6 +1,7 @@
 """Shared inference contract; training belongs to each implementation."""
 from abc import ABC, abstractmethod
 from copy import deepcopy
+from functools import cache
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,17 @@ def case_folder(case_path, root=None):
     case = case.relative_to(ROOT) if case.is_relative_to(ROOT) else case
     name = "_".join(case.parts[1:]) if case.parts[:1] == ("data",) else case.name
     return (Path(root) if root is not None else ROOT / "results") / name
+
+
+def shared_case(case_path):
+    """The Torch case at case_path, read once per process (a frozen object shared by every caller)."""
+    return _case(str(Path(case_path).resolve()))
+
+
+@cache
+def _case(path):
+    from powerflow_torch_environment import load_case
+    return load_case(path)
 
 
 CACHE_VERSION = "v2"  # causal forecasts and edge estimator (2026-12-15); earlier caches stay in cache/

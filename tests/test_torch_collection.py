@@ -15,7 +15,7 @@ from controllers.sac.train import SACTrainer
 
 class TensorReplayTest(unittest.TestCase):
     def test_pooled_draws_preserve_lane_history_and_wrapped_indices(self):
-        config = SimpleNamespace(replay_buffer_size=13, nsteps=2, gamma=0.9, history_steps=3,
+        config = SimpleNamespace(replay_buffer_size=13, gamma=0.9, history_steps=3,
                                  flatten=False, batch_size=4, seed=1)
 
         def state(value):

@@ -4,9 +4,9 @@ import unittest
 
 import numpy as np
 import torch
-from powerflow_torch_environment import elements, load_case
+from powerflow_torch_environment import elements
 
-from controllers.base import Config
+from controllers.base import Config, shared_case
 from controllers.episodes import split_episodes
 from controllers.mpc.grid import EconomicMPC
 from controllers.residual_sac.collector import radial, single
@@ -14,7 +14,7 @@ from tools import compare_grid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CASE = load_case(ROOT / "data/switzerland/5bus_v3/config.json")
+CASE = shared_case(ROOT / "data/switzerland/5bus_v3/config.json")
 BESS = CASE.bess[0].config
 BATTERY = elements.BESS([BESS], [[True] * 3], device="cpu", dtype=torch.float64)
 TRANSFER = 2 * (1 - BESS["inverter_efficiency"])

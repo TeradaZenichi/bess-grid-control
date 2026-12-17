@@ -13,7 +13,6 @@ import torch
 from torch import nn
 from torch.optim.swa_utils import get_ema_multi_avg_fn
 from tqdm import tqdm
-from powerflow_torch_environment import load_case
 
 from . import Config
 from .actions import ActivePowerActions, bess_actions
@@ -21,7 +20,7 @@ from .networks import Actor, Critic
 from .observation import FEATURE_NAMES
 from .torch_collection import TorchCollector, stack_states
 from .torch_replay import TorchReplayPool
-from ..base import node_scope, wear_terms
+from ..base import node_scope, shared_case, wear_terms
 from ..episodes import split_episodes
 from ..normalization import ObservationScaling
 
@@ -44,7 +43,7 @@ class SACTrainer:
         self.config = config if config is not None else Config()
         self.device = torch.device(self.config.device)
         torch.set_num_threads(self.config.cpu_threads)
-        self.case = load_case(self.config.case_path)
+        self.case = shared_case(self.config.case_path)
         self.episodes, self.validation = split_episodes(self.case)
         self.optuna_trial, self.prune = None, False
 
@@ -105,8 +104,6 @@ class SACTrainer:
         output.mkdir(parents=True, exist_ok=False)
         torch.manual_seed(config.seed)
         input_size, action_size, scopes = self.prepare()
-        if config.learning_starts < config.batch_size + min(config.num_envs, len(self.episodes)) * (config.nsteps - 1):
-            raise ValueError("learning_starts must cover one batch plus each lane's pending n-step transitions")
         queues = self.episode_queues(max(1, min(config.num_envs, len(self.episodes), config.num_training_episodes)))
         self.collector = self.COLLECTOR(self, len(queues), scopes, training=True)
         self.validator = self.COLLECTOR(self, len(self.validation), scopes)
@@ -328,7 +325,6 @@ class SACTrainer:
         """Optuna objective: sample the settings, train, and return the best validation score."""
         config = self.config
         config.gamma = 1 - trial.suggest_float("one_minus_gamma", 5e-4, 5e-3, log=True)
-        config.nsteps = trial.suggest_categorical("nsteps", [1, 2, 4, 8])
         config.replay_buffer_size = trial.suggest_categorical("replay_buffer_size", [20_000, 50_000, 100_000])
         config.critic_lr = trial.suggest_float("critic_lr", 1e-4, 1e-3, log=True)
         self.optuna_trial = trial

@@ -6,12 +6,12 @@ import torch
 
 class TorchReplayBuffer:
     def __init__(self, config, features, action_size, *, device, data=None):
-        self.capacity, self.nsteps = config.replay_buffer_size, config.nsteps
+        self.capacity = config.replay_buffer_size
         self.gamma, self.batch_size = config.gamma, config.batch_size
         self.history_steps, self.flatten = config.history_steps, config.flatten
         self.device = torch.empty((), device=device).device
         self.generator = torch.Generator(device=self.device).manual_seed(config.seed)
-        self.total = self.episode = self.episode_start = 0
+        self.total = self.episode = 0
         self.slots = self.capacity + self.history_steps - 1
         self.data = data if data is not None else self._allocate(self.slots, features, action_size, self.device)
         self.offsets = torch.arange(self.history_steps - 1, -1, -1, device=self.device)
@@ -34,12 +34,10 @@ class TorchReplayBuffer:
         return observation[:-self.history_steps].reshape(self.history_steps, -1)[-1]
 
     def __len__(self):
-        pending = min(self.nsteps - 1, self.total - self.episode_start)
-        return min(self.total, self.capacity) - pending
+        return min(self.total, self.capacity)
 
     def start_episode(self):
         self.episode += 1
-        self.episode_start = self.total
 
     def add(self, state, action, reward, next_state, terminated, truncated):
         slot = self.total % self.slots
@@ -81,28 +79,13 @@ class TorchReplayBuffer:
 
         retained = max(0, total - sizes) if isinstance(total, int) else (total - sizes).clamp_min(0)[:, None]
         slots = physical(indices)
-        end = indices
-        reward = data["reward"][slots]
-        discount = torch.full_like(reward[:, :1], self.gamma)
-        for _ in range(1, self.nsteps):
-            current, following = physical(end), physical(end + 1)
-            advance = ((end + 1 < total) & ~data["terminated"][current, 0]
-                       & ~data["truncated"][current, 0]
-                       & (data["episode"][following] == data["episode"][current]))
-            reward = reward + torch.where(advance[:, None], discount * data["reward"][following], 0)
-            discount = torch.where(advance[:, None], discount * self.gamma, discount)
-            end = end + advance.long()
-        last = physical(end)
         history, mask = self._history(indices, slots, data, physical, retained)
-        final_history, final_mask = (history, mask) if self.nsteps == 1 else self._history(
-            end, last, data, physical, retained
-        )
-        next_history = torch.cat((final_history[:, 1:], data["next_state"][last, None]), dim=1)
-        next_mask = torch.nn.functional.pad(final_mask[:, 1:], (0, 1), value=True)
-        terminated = data["terminated"][last]
+        next_history = torch.cat((history[:, 1:], data["next_state"][slots, None]), dim=1)
+        next_mask = torch.nn.functional.pad(mask[:, 1:], (0, 1), value=True)
+        terminated = data["terminated"][slots]
         return {
-            "terminated": terminated, "truncated": data["truncated"][last],
-            "action": data["action"][slots], "reward": reward, "discount": torch.where(terminated, 0, discount),
+            "terminated": terminated, "truncated": data["truncated"][slots], "action": data["action"][slots],
+            "reward": data["reward"][slots], "discount": torch.where(terminated, 0., self.gamma),
             "state": self._encode(history, mask), "next_state": self._encode(next_history, next_mask),
         }
 

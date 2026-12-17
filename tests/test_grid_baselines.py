@@ -4,8 +4,9 @@ import unittest
 import numpy as np
 import torch
 from opendss_environment.elements import BESS as DSSBESS, BESSConfig
-from powerflow_torch_environment import MicrogridEnv, TensorAction, elements, load_case
+from powerflow_torch_environment import MicrogridEnv, TensorAction, elements
 
+from controllers.base import shared_case
 from controllers import rules
 from controllers.mpc import grid
 
@@ -39,7 +40,7 @@ class RulesTest(unittest.TestCase):
 
 class PhaseTransferTest(unittest.TestCase):
     def test_power_moved_between_phases_pays_only_the_inverter(self):
-        case = load_case(ROOT / "data/switzerland/5bus_v3/config.json")
+        case = shared_case(ROOT / "data/switzerland/5bus_v3/config.json")
         bess = case.bess[0].config
         env = MicrogridEnv(case, num_envs=1, device="cpu", dtype=torch.float64,
                            controllers={"b": {"devices": {"bess": ["b1"]}, "weights": {"throughput": 1.0}}})
@@ -53,7 +54,7 @@ class PhaseTransferTest(unittest.TestCase):
 
     def test_torch_and_opendss_batteries_agree_and_conserve_energy(self):
         """Random per-phase commands at random SoC (fixed seed): same execution in both models, balance below 1e-8 kWh."""
-        config = load_case(ROOT / "data/switzerland/5bus_v3/config.json").bess[0].config
+        config = shared_case(ROOT / "data/switzerland/5bus_v3/config.json").bess[0].config
         torch_bess = elements.BESS([config], [[True] * 3], device="cpu", dtype=torch.float64)
         rng, dt = np.random.default_rng(0), 0.25
         socs = np.concatenate(([0.1, 0.1, 1.0, 1.0], rng.uniform(0.1, 1.0, 196)))

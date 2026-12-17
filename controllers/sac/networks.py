@@ -1,18 +1,10 @@
 """A squashed Gaussian actor and independent state-action critics."""
 from math import log
 
-import numpy as np
 import torch
 from torch import nn
 from torch.distributions import Normal
 from torch.nn.functional import softplus
-
-
-def observation_batch(observations):
-    if isinstance(observations[0], dict):
-        return {key: torch.from_numpy(np.stack([item[key] for item in observations]))
-                for key in observations[0]}
-    return torch.from_numpy(np.stack(observations))
 
 
 def encode(network, observations):

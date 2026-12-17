@@ -14,7 +14,7 @@ The project uses [powerflow-opendss-environment](https://github.com/TeradaZenich
 
 The resulting controllers are intended to be reusable components in future nodal and hierarchical energy management architectures.
 
-**Project status:** Initial research and development. Local rule-based BESS control, neural observation encoding and SAC actor/critic networks are implemented. SAC training and HPO are commented scaffolds; trained neural policies and comparative RL results are planned.
+**Project status (historical plan; current state in [papers/j1-bess.md](papers/j1-bess.md)):** economic and grid MPC, local rules, SAC specialists and the residual SAC (with CMDP) are implemented and trained in the batched Torch environment; OpenDSS is the final cross-check.
 
 ## Research Objective
 

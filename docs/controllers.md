@@ -8,15 +8,14 @@ both. Run commands from the repository root. Results of finished experiments are
 
 ```text
 controllers/
-    __init__.py         # Controller: the implementation selected by controller_type
     base.py             # BaseController, Config, case_folder, wear_terms
     config.json         # shared settings (controller_type, case_path, reward_term, degradation, ...)
     episodes.py         # training blocks and validation weeks of the case
     normalization.py    # fixed observation scales
     mpc/
-        node_cost.py    # plan() (LP, HiGHS) and NodeCostMPC (OpenDSS inference)
+        node_cost.py    # plan() (LP, HiGHS), PowerLimits and NodeCostMPC (EconomicMPC on named observations)
         forecast.py     # node load forecasts (similar_days, ...)
-        replay.py       # MPC replayed on the idle node load (exact for the node cost)
+        replay.py       # idle_run, node load caches, MPC replayed on the idle node load
         grid.py         # grid MPC: per-phase LP with linearized voltage, VUF and loading
         config.json     # horizon, forecast, history, terminal_price, grid (weights, ...)
     rules.py            # local rules: volt-var/volt-watt, phase balance, peak shaving
@@ -24,7 +23,7 @@ controllers/
         train.py        # SACTrainer: generic SAC with the objective hooks
         node_cost.py    # NodeCostSAC: node cost specialist
         torch_collection.py, torch_replay.py   # batched Torch collection and replay
-        observation.py, actions.py, networks.py, controller.py
+        observation.py, actions.py, networks.py   # feature names, action maps, actor and critics
         architectures/{mlp,gru}/               # encoders and their settings
         config.json     # SAC settings (gamma, lrs, replay, episodes, action_mode)
 ```
@@ -36,14 +35,15 @@ Specialists are chosen by `reward_term` (`node_cost` -> `NodeCostSAC` and the
 
 Edit the JSON files; there are no argument parsers. `Config.controller(kind, settings)`
 merges `controllers/config.json`, the controller's own `config.json` and per-run
-overrides. `controller_type` (`mpc` or `sac`) is read at import.
+overrides. `controller_type` (`mpc` or `sac`) only names the results folder.
 
 - `case_path`: case `config.json` (`data/switzerland/5bus` first experiment,
   `data/switzerland/5bus_v3` paper case, `5bus_v2` its unity power factor version).
 - `bess_id`, `bus`, `extra_features`: controlled device and local observation scope.
 - `reward_term`: objective (`node_cost`).
 - `degradation`: battery wear cost, in every objective (below).
-- `evaluation`: OpenDSS annual cross-check (`tools/evaluate_controller.py`).
+- `evaluation`: OpenDSS annual cross-check (`tools/evaluate_controller.py`); `replay` names a
+  `tools.compare_grid` controller whose Torch commands are replayed.
 
 Results: `results/<case>/<objective>/<agent>/<run>/<architecture>/seed_<n>`
 (`Config.output_path`); Optuna studies in `results/<case>/<objective>/sac/optuna/`,
@@ -106,7 +106,7 @@ metrics and results: [grid-baselines.md](grid-baselines.md).
   with the stored energy valued at the mean training buy price; windows are truncations
   with bootstrap. The optimum is unchanged; validation and test use the real cost plus
   the terminal settlement.
-- Defaults: gamma 0.999, nsteps 1, replay 100k, critic lr 2e-4, 40 episodes, 64 lanes.
+- Defaults: gamma 0.999, one-step targets, replay 100k, critic lr 2e-4, 40 episodes, 64 lanes.
 - Split (`training_split`): 2023 for training, days 15-21 of each month for
   validation; 2024 is the test year.
 
@@ -116,20 +116,22 @@ configuration.
 
 ## Evaluation
 
-- `python test.py`: test year in the Torch environment, continuous operation (one
-  window), for the idle battery, MPC, MPC with perfect forecast and every SAC
-  checkpoint of `RUN`. Cost includes wear and the terminal SoC settlement. Short
-  windows add one settlement each and distort results.
-- `python -m tools.evaluate_controller`: OpenDSS annual cross-check of the configured
-  controller or of a SAC checkpoint (`evaluation.checkpoint`). Reports the node bill,
-  voltages, VUF and loading; final verification only.
+- `python -m tools.compare_grid [names]` with `WINDOWS = "test"`: test year in the Torch environment,
+  continuous operation (one window), for any controller (idle, MPC, MPC with perfect forecast, rules,
+  grid MPC, `sac/<objective>/<run>`, `residual_sac/<run>`; all seeds). Cost includes wear and the
+  terminal SoC settlement. Short windows add one settlement each and distort results.
+- `python -m tools.evaluate_controller`: OpenDSS annual cross-check. Without `evaluation.replay` it runs
+  the economic MPC in closed loop (`NodeCostMPC`, the same forecasts as `EconomicMPC`). With
+  `evaluation.replay` set to a `tools.compare_grid` name, it records that controller's per-phase commands
+  in Torch and applies them open loop in OpenDSS (learned policies are checked this way). Reports the
+  node bill, voltages, VUF and loading; final verification only.
 
 ## Interface
 
 ```python
-from controllers import Controller
+from controllers.mpc.node_cost import NodeCostMPC
 
-controller = Controller(bess_parameters, settings, scaling=scaling)
+controller = NodeCostMPC(bess_parameters, settings, scaling=scaling)
 controller.reset()
 command = controller.act(local_observation, objective)
 ```

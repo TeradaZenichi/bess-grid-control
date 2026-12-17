@@ -8,8 +8,7 @@ from powerflow_torch_environment import MicrogridEnv as TorchEnv, NamedEnvironme
 
 from controllers.base import ROOT
 from controllers.mpc.node_cost import NodeCostMPC, plan
-from controllers.sac.controller import SACController
-from tests.test_sac_observation import SCALING, sample
+from tests.test_sac_observation import sample
 
 
 CASE = ROOT / "data/switzerland/5bus_v3/config.json"
@@ -19,15 +18,13 @@ BESS = json.loads(CASE.with_name("devices.json").read_text())["bess"][0]
 class ControllerMessagesTest(unittest.TestCase):
     def test_one_step_flexibility(self):
         obs = sample()
-        for policy in (NodeCostMPC(BESS), SACController(BESS, scaling=SCALING)):
-            for soc, lo, hi in [(0.1, 0, 40), (0.11, -3.8, 40), (0.5, -40, 40), (0.99, -40, 4 / .95), (1, -40, 0)]:
-                obs["components"]["bess"]["b1"]["soc_before_frac"] = soc
-                status = policy.status(obs)
-                self.assertAlmostEqual(status["available_cell_kwh"], (soc - .1) * 100)
-                self.assertAlmostEqual(status["feasible_p_min_kw"], lo)
-                self.assertAlmostEqual(status["feasible_p_max_kw"], hi)
-        with self.assertRaises(NotImplementedError):
-            SACController(BESS, scaling=SCALING).set_limits({"p_max_kw": 10})
+        policy = NodeCostMPC(BESS)
+        for soc, lo, hi in [(0.1, 0, 40), (0.11, -3.8, 40), (0.5, -40, 40), (0.99, -40, 4 / .95), (1, -40, 0)]:
+            obs["components"]["bess"]["b1"]["soc_before_frac"] = soc
+            status = policy.status(obs)
+            self.assertAlmostEqual(status["available_cell_kwh"], (soc - .1) * 100)
+            self.assertAlmostEqual(status["feasible_p_min_kw"], lo)
+            self.assertAlmostEqual(status["feasible_p_max_kw"], hi)
 
     def test_mpc_windows(self):
         policy = NodeCostMPC(BESS)

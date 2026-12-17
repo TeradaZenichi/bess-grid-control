@@ -11,7 +11,7 @@
   "reward_term": "node_cost",
   "degradation": {"cycle_cost": 0.025, "calendar_cost": 0.00089, "calendar_soc": 0.5},
   "evaluation": {
-    "checkpoint": null,
+    "replay": null,
     "output_root": "results/evaluations",
     "years": {"train_eval": [2023], "test": [2024]},
     "controller_settings": {},
