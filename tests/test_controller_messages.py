@@ -35,8 +35,7 @@ class ControllerMessagesTest(unittest.TestCase):
         window = dict(start=times[1].isoformat(), steps=2, p_min_kw=-7, p_max_kw=10, id="a")
         policy.set_limits(window)
         policy.set_limits(window | dict(start=times[2], steps=1, p_max_kw=3, id="b"))
-        with self.assertRaises(ValueError):
-            policy.set_limits(window | dict(p_min_kw=1))
+        self.assertEqual(policy.set_limits(window | dict(p_min_kw=1))["status"], "invalid")
         self.assertEqual(policy.status(sample(2))["limits_ids"], ["a", "b"])
         self.assertEqual(policy.status(sample(2))["feasible_p_max_kw"], 3)
         self.assertEqual(policy.status(sample(3))["limits_ids"], [])
@@ -70,3 +69,23 @@ class ControllerMessagesTest(unittest.TestCase):
             policy.set_limits(dict(start=start, steps=1, p_min_kw=-40, p_max_kw=10))
             self.assertAlmostEqual(policy.report(info)["violation_kw"], 30)
             policy.set_limits(None)
+
+    def test_three_steps(self):
+        """No message, a one-step window acknowledged and reported, then the expired window."""
+        policy, env = NodeCostMPC(BESS), NamedEnvironment(TorchEnv(CASE))
+        obs, _ = env.reset()
+        window = dict(id="c1", start=pd.Timestamp(obs["timestamp"]) + pd.Timedelta(minutes=15), steps=1, p_min_kw=-5, p_max_kw=0)
+        self.assertEqual(policy.set_limits(window, now=obs["timestamp"])["status"], "scheduled")
+        soc, base = None, obs["base"]["s_base_kva"]
+        for ids, request, executed in [([], 20, 20), (["c1"], 0, 0), ([], 60, 40)]:
+            status = policy.status(env.observe_controller(BESS["bus"], {"bess": ["b1"]}))
+            if soc is not None:
+                self.assertEqual(status["soc_frac"], soc)  # continuous SoC across steps
+            self.assertEqual(status["limits_ids"], ids)
+            self.assertEqual(status["feasible_p_max_kw"], 0 if ids else 40)  # the window caps charging
+            obs, _, _, _, info = env.step(env.compose_actions(Action(bess={"b1": TotalAction(request / base)})))
+            report = policy.report(info)
+            self.assertEqual((report["limits_ids"], report["violation_kw"], report["saturated"]), (ids, 0., request > 40))
+            self.assertAlmostEqual(sum(report["executed_p_kw"].values()), executed)
+            soc = report["soc_end_frac"]
+        self.assertEqual(policy.set_limits(window, now=obs["timestamp"])["status"], "expired")

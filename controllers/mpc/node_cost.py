@@ -16,17 +16,22 @@ class PowerLimits:
 
     windows = None
 
-    def set_limits(self, limits):
+    def set_limits(self, limits, now=None):
+        """Store a window and return its limits_ack; `now` (default: the window start) sets applied or scheduled."""
         if limits is None:
             self.windows = None
-            return
+            return None
         start = pd.Timestamp(limits["start"])
         steps, seconds = limits["steps"], limits.get("step_s", 900)
         lo, hi = limits["p_min_kw"], limits["p_max_kw"]
+        ack = {"limits_id": limits.get("id", "default"), "status": "invalid", "reason": None}
         if start.tz is None or steps <= 0 or seconds <= 0 or not lo <= 0 <= hi:
-            raise ValueError("Expected a timezone-aware start, positive duration and p_min_kw <= 0 <= p_max_kw")
-        end = start + pd.Timedelta(seconds=seconds * steps)
-        self.windows = {**(self.windows or {}), limits.get("id", "default"): (start, end, lo, hi)}
+            return ack | {"reason": "expected a timezone-aware start, positive duration and p_min_kw <= 0 <= p_max_kw"}
+        end, now = start + pd.Timedelta(seconds=seconds * steps), pd.Timestamp(now or start)
+        if end <= now:
+            return ack | {"status": "expired"}
+        self.windows = {**(self.windows or {}), ack["limits_id"]: (start, end, lo, hi)}
+        return ack | {"status": "applied" if start <= now else "scheduled"}
 
     def limits_at(self, timestamp):
         t = pd.Timestamp(timestamp)

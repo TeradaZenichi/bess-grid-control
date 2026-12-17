@@ -11,6 +11,9 @@ PHASE_NAMES = {"1": "a", "2": "b", "3": "c"}
 
 
 def bess_actions(bess, base_kva, config):
+    if config.action_mode == "radial":
+        space = Box(-1., 1., shape=(5,), seed=config.seed)
+        return SimpleNamespace(action_space=space, low=space.low, high=space.high)
     if config.action_mode == "per_phase":
         return PhaseActions(bess, base_kva, config)
     return ActivePowerActions(bess, base_kva, config)

@@ -205,18 +205,23 @@ not from seeing only the edge.
 Own controller in `controllers/residual_sac/` (built on the SAC of `controllers/sac/`; config
 `controllers/residual_sac/config.json`, train with `python -m controllers.residual_sac`, results in
 `results/<case>/unbalance/residual_sac/`). The economic MPC sets the net power $P^{MPC}$ and the actor
-output $a \in [-1, 1]^6$ corrects each phase:
+output $z \in [-1,1]^5$ selects a feasible three-phase dispatch in two radial steps:
 
-$$p_j = \frac{P^{MPC}}{3} + \rho\,\tfrac{40}{3}\,(a^p_j - \bar a^p), \qquad q_j = \rho\,16.7\,a^q_j$$
-
-- The correction of $p$ sums to zero, so the arbitrage stays with the MPC; $\rho$ is
-  `residual` in the config (0.5 in `residual_v1`, 1.0 in `residual_v2`).
+- [ResidualCollector](../controllers/residual_sac/collector.py) maps the first two coordinates onto
+  the zero-sum plane around the balanced MPC command. Their maximum absolute value specifies the
+  fraction of the distance to the first phase, aggregate or energy limit.
+- The other three coordinates use the remaining kVA of each phase. A common radial scale respects
+  the loss budget left after active transfers. Zero coordinates reproduce the balanced MPC.
 - Reward: −100 CHF per %·h of VUF above 2 %, battery wear, and the stored energy the correction
   loses, at the mean buy price; scaled by 1/25.
 - Immediate reward only ($\gamma = 0$), the last actor layer starts near zero (the MPC alone), and
   the MPC power is observed (`base_p_scaled`, 81 features). Edge observation only.
 - The MPC runs live on the SoC of each lane in training and evaluation (`ResidualCollector`), so it
   follows the corrections; about 10 ms per MPC step.
+- Training, validation and `compare_grid` use the same analytic map. Critics, replay and entropy
+  use the five normalized coordinates (target entropy −5). Six-action checkpoints require retraining.
+  [Dykstra](../tests/dykstra.py) and [SLSQP](../tests/test_residual_projection.py) serve only as test
+  references. The radial map should leave no further clipping for the physical model.
 - Variants (`variant` in the config): `residual` (no voltage penalty), `fixed` (grid MPC voltage weight) and `cmdp` (voltage excess as a
   constraint: a Lagrange multiplier $\lambda \leftarrow \max(0, \lambda + \alpha(\bar\varepsilon^V - B^V))$,
   `initial_multiplier` 1000 CHF/pu·h and `multiplier_lr` $\alpha$ = 2500, rises while the mean excess
@@ -228,8 +233,8 @@ $$p_j = \frac{P^{MPC}}{3} + \rho\,\tfrac{40}{3}\,(a^p_j - \bar a^p), \qquad q_j 
 - CMDP checkpoints and Optuna maximize the same score. Above budget it is minus the mean violation.
   Within budget it is π/2 − atan(specialist cost), using VUF, wear and the change in stored energy
   relative to the MPC. Terminal settlement stays in the reported adjusted cost.
-- Set `OPTUNA = True` in `controllers/residual_sac/__main__.py` to tune actor and critic learning rates,
-  correction amplitude and (CMDP only) multiplier learning rate. The default runs one training.
+- Set `OPTUNA = True` in `controllers/residual_sac/__main__.py` to tune actor and critic learning rates
+  and (CMDP only) the multiplier learning rate. The default runs one training.
 - `python -m tools.compare_grid residual_sac/<run> sac/<objective>/<run>` evaluates all seeds.
   `seeds.csv` and `statistics.csv` group results by run and architecture after aggregating windows.
 - `residual_v1` and `residual_v2` (results below) were trained in `controllers/sac/residual.py` on an

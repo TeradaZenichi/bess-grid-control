@@ -27,7 +27,11 @@ A contribuição candidata combina separação entre gestão temporal e atuaçã
 
 **Base econômica.** O MPC escolhe a potência ativa líquida com horizonte móvel, previsão causal de demanda, tarifa e custos de degradação. A energia terminal tem o mesmo critério de avaliação nos métodos comparados.
 
-**Correção simultânea por fase.** O MPC replaneja a partir do SoC real. O ator recebe também a potência base, redistribui P com soma das correções igual a zero e propõe Q por fase. Para cada fase, o comando ativo é P do MPC dividido por três mais a correção. A soma zero vale no comando. Conferir separadamente a execução após os limites do inversor e da bateria.
+**Correção radial por fase.** O MPC replaneja a partir do SoC real. O [coletor residual](../../controllers/residual_sac/collector.py) transforma cinco coordenadas normalizadas em P e Q por fase. A ação nula reproduz o MPC equilibrado.
+
+**Viabilidade por construção.** As duas primeiras coordenadas definem uma direção no plano de soma zero. O maior valor absoluto entre elas determina a fração do caminho entre a base equilibrada e a primeira restrição de fase, carga, descarga ou energia. As três coordenadas restantes distribuem Q conforme a capacidade aparente que sobra em cada fase e o orçamento de perdas após as transferências de P. Sem energia para perdas, ainda é possível redistribuir a descarga sem carregar outras fases.
+
+Treino, validação e [compare_grid](../../tools/compare_grid.py) usam o mesmo cálculo analítico. Os críticos e o replay recebem as cinco coordenadas, com entropia-alvo de −5 nesse espaço. Os pesos antigos de seis ações exigem novo treino. [Dykstra](../../tests/dykstra.py) e SLSQP ficam restritos aos [testes](../../tests/test_residual_projection.py).
 
 O objetivo residual considera excesso de VUF acima de 2%, desgaste e energia perdida em relação à base valorizada ao preço médio de compra do treino. A variante CMDP usa multiplicador adaptativo para o excesso de tensão fora de 0,95–1,05 pu. O orçamento é médio por passo ativo, somando os excessos dos pontos de fase do nó e multiplicando pela duração. Ele não assegura que cada tensão permaneça na banda em todos os instantes.
 
@@ -115,7 +119,7 @@ Com P total nulo, ainda é possível redistribuir potência entre fases e atuar 
 
 - **Exposição.** Dividir os passos com faixa ativa pelo total de passos avaliados.
 - **Efeito no despacho.** Recalcular a primeira ação do MPC sem limites externos, com o mesmo SoC, instante e previsões. Medir a fração de passos em que a diferença supera a tolerância numérica, separando antecipação e janela ativa. Um teto de 20 kW pode não alterar uma carga planejada de 5 kW.
-- **Intervenção.** Registrar a fração de passos ativos em que a verificação física substitui a correção residual pela base equilibrada.
+- **Saturação.** Medir a diferença entre o comando radial e a execução física por fase, além do desvio de P total em relação à base do MPC.
 - **Entrega.** Medir violações na soma de P executado e comparar custo, VUF, tensão e desgaste com A, inclusive após a expiração.
 
 Ajustar a distribuição com dados de treino antes da campanha definitiva. Se poucas janelas alterarem o despacho, revisar horários, intensidade e frequência. Manter A como referência para quantificar qualquer perda de desempenho autônomo.
@@ -149,13 +153,13 @@ O nó pode usar o último `status` disponível antes de enviar C. O BESS segue s
 
 Hoje, chamar `status(local)` com a observação de `observe_controller` antes da ação. Após `step`, chamar `report(info, base_p_kw=...)` com o retorno completo do ambiente nomeado. O método compara `requested_action` com `executed_action`. A base do MPC é opcional e fica nula quando omitida. Sem limites externos, `limits_ids` fica vazio e `violation_kw` vale zero. O caminho vetorizado de [compare_grid](../../tools/compare_grid.py) usa `executed_bess` separadamente.
 
-**Teste mínimo de comunicação.** Reproduzir três passos com o mesmo BESS. No primeiro, emitir estado e relatório sem receber mensagem. No segundo, aplicar uma faixa de um passo e correlacionar confirmação e relatório pelo ID. No terceiro, retirar a faixa expirada e verificar que o SoC inicial coincide com o SoC final anterior. Repetir com saturação e conferir o relatório contra o resultado físico.
+**Teste mínimo de comunicação.** Reproduzir três passos com o mesmo BESS. No primeiro, emitir estado e relatório sem receber mensagem. No segundo, aplicar uma faixa de um passo e correlacionar confirmação e relatório pelo ID. No terceiro, retirar a faixa expirada e verificar que o SoC inicial coincide com o SoC final anterior. Repetir com saturação e conferir o relatório contra o resultado físico. Implementado em `test_three_steps` de [test_controller_messages](../../tests/test_controller_messages.py).
 
 ### Como aplicar os limites
 
-1. Chamar `policy.set_limits(mensagem)` no MPC econômico ou na política residual de [compare_grid](../../tools/compare_grid.py). No treinamento residual, usar `trainer.mpc.set_limits(mensagem)` após `prepare()` e antes de calcular as observações. A agenda é comum às simulações paralelas. O SAC isolado continua sem suporte a limites externos.
+1. Chamar `policy.set_limits(mensagem)` no MPC econômico ou na política residual de [compare_grid](../../tools/compare_grid.py). No treinamento residual, usar `trainer.mpc.set_limits(mensagem)` após `prepare()` e antes de calcular as observações. A agenda é comum às simulações paralelas. O SAC isolado continua sem suporte a limites externos. O retorno é o `limits_ack` (`applied`, `scheduled`, `expired` ou `invalid` com `reason`). O argumento opcional `now` indica o instante de recebimento. Sem ele, vale o início da janela.
 2. Usar `p_min_kw ≤ 0 ≤ p_max_kw` no terminal CA do BESS. Cada passo com início em `[start, start + steps × step_s)` recebe a restrição. Informar fuso horário e alinhar o início à malha de simulação. O padrão é 900 s. IDs diferentes acumulam restrições por interseção. Reutilizar o mesmo ID substitui sua janela, inclusive o ID implícito `default`. Para limpar a agenda, usar `set_limits(None)`.
-3. O MPC restringe carga e descarga em todo o horizonte conhecido. A observação do SAC residual mantém a potência base. Se o modelo físico prever que a soma de P após saturação sairá da faixa, o controlador usa a base equilibrada com Q nulo naquele passo. O [teste de despacho](../../tests/test_dispatch_metrics.py) cobre esse caso.
+3. O MPC restringe carga e descarga em todo o horizonte conhecido. A saída radial preserva a base de potência total com ou sem faixa. O [teste de despacho](../../tests/test_dispatch_metrics.py) cobre a redistribuição por fase com potência líquida nula.
 
 ### Exemplo de C para B4
 
@@ -183,7 +187,7 @@ Das 10h às 12h UTC, uma carga planejada de +30 kW precisa ser revista. O BESS p
 ## 5. Sequência de entrega
 
 1. **Fechar a base física e econômica.** Executar os testes de energia, previsão, orçamento e métricas de despacho. Fixar versões e concluir B1.
-2. **Isolar o ganho do aprendizado.** Executar B2 e B3 com sementes pareadas. Analisar a potência realmente executada antes de introduzir projeções adicionais.
+2. **Isolar o ganho do aprendizado.** Executar B2 e B3 com sementes pareadas. Comparar base do MPC, comando radial e execução. Identificar resultados anteriores à parametrização radial.
 3. **Testar C isoladamente.** Injetar faixas por roteiro em B4 e publicar uma sequência reproduzível com ativação, falhas e recuperação.
 4. **Delimitar a generalização.** Concluir B5 e B6, documentar divergências entre ambientes e congelar a versão de transferência.
 5. **Entregar o agente.** Fornecer a versão congelada, o esquema de limites e exemplos de relatórios para integração posterior, reproduzíveis sem treinador ou coordenador.

@@ -17,7 +17,6 @@
   "update_every": 1,
   "replay_buffer_size": 100000,
   "num_training_episodes": 80,
-  "residual": 1.0,
   "multiplier_lr": 2500.0,
   "initial_multiplier": 1000.0,
   "voltage_budget": {"case": "case5_v3", "pu_h_per_step": 0.00038389211478357055,

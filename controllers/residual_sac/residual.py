@@ -8,12 +8,9 @@ from .collector import FEATURE_NAMES, ResidualCollector
 
 
 class ResidualSAC(SACTrainer):
-    """Reward: VUF above vuf_max_pct at the node buses (grid MPC weight, CHF per %.h), battery wear, and the stored
-    energy the correction loses (transfer and reactive losses) at the mean buy price. The correction acts within
-    the step, so the critic sees the immediate reward only (gamma 0 in config.json). The correction reaches at most
-    `residual` (config.json) of the phase range (residual_v1 used 0.5)."""
+    """Minimize excess VUF, wear and energy lost to phase transfers and reactive power."""
 
-    ACTION_MODE = "per_phase"
+    ACTION_MODE = "radial"
     FEATURES = FEATURE_NAMES
     COLLECTOR = ResidualCollector
     REWARD_SCALE = 1 / 25  # 1 %.step of VUF excess, as in UnbalanceSAC
@@ -22,10 +19,9 @@ class ResidualSAC(SACTrainer):
     def prepare(self):
         sizes = super().prepare()
         self.mpc = EconomicMPC(self.case, self.bess, {})
-        last, half = self.actor.network[-1], sizes[1]
-        with torch.no_grad():
-            last.weight[:half].uniform_(-self.INITIAL_WEIGHT, self.INITIAL_WEIGHT)
-            last.bias[:half].zero_()
+        last, actions = self.actor.network[-1], sizes[1]
+        torch.nn.init.uniform_(last.weight[:actions], -self.INITIAL_WEIGHT, self.INITIAL_WEIGHT)
+        torch.nn.init.zeros_(last.bias[:actions])
         steps = [step for window in self.episodes for step in range(window["start_step"], window["end_step_exclusive"])]
         self.energy_price = float(self.case.prices[steps, 0].mean())
         return sizes
@@ -53,7 +49,6 @@ class ResidualSAC(SACTrainer):
         c = self.config
         c.actor_lr = trial.suggest_float("actor_lr", 1e-4, 1e-3, log=True)
         c.critic_lr = trial.suggest_float("critic_lr", 1e-4, 1e-3, log=True)
-        c.residual = trial.suggest_float("residual", 0.25, 1.0)
         if c.variant == "cmdp":
             c.multiplier_lr = trial.suggest_float("multiplier_lr", 500, 10000, log=True)
         self.optuna_trial = trial

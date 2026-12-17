@@ -1,4 +1,6 @@
 """Torch lanes of the residual SAC: the MPC power of each step is observed and corrected per phase."""
+from copy import copy
+
 import torch
 
 from ..sac.observation import FEATURE_NAMES as SAC_FEATURES
@@ -8,49 +10,66 @@ from ..sac.torch_collection import TorchCollector
 FEATURE_NAMES = (*SAC_FEATURES, "base_p_scaled")  # MPC power of the step / BESS kVA
 
 
+def single(bess, index):
+    """One device of a BESS element: the radial map handles one battery."""
+    one = copy(bess)
+    vars(one).update((name, value[[index]]) for name, value in vars(bess).items())
+    return one
+
+
+def radial(actions, base, soc, bess, dt):
+    """Map two active and three reactive coordinates to feasible phase kW and kvar."""
+    u, v = actions.to(base.dtype).split((2, 3), dim=1)
+    balanced = base[:, None] / 3
+    charge, discharge = base[:, None].relu(), (-base[:, None]).relu()
+    budget = (soc - bess.min_soc) * bess.capacity / dt + charge * bess.eta_charge - discharge / bess.eta_discharge
+    budget = budget.masked_fill(budget < 1e-10, 0.)  # rounding at the minimum SoC
+    transfer = torch.minimum(bess.charge_limit - charge, bess.discharge_limit - discharge)
+    loss_limit = torch.where(bess.transfer_loss > 0, budget / bess.transfer_loss, torch.inf)
+    transfer = transfer.minimum(loss_limit).relu()
+
+    # A zero-sum direction from the balanced MPC point to the first phase limit.
+    x, y = u[:, 0] / 2**0.5, u[:, 1] / 6**0.5
+    direction = torch.stack((x + y, y - x, -2 * y), dim=1)
+    lo = -(discharge + transfer).clamp_max(bess.rating)
+    hi = (charge + transfer).clamp_max(bess.rating)
+    distance = torch.where(direction > 0, hi - balanced, balanced - lo)
+    radius = (distance / direction.abs().clamp_min(1e-30)).amin(1, keepdim=True)
+    p = balanced + direction * radius * u.abs().amax(1, keepdim=True)
+
+    # Remaining inverter capacity and loss budget after active transfers.
+    moved = torch.minimum(p.relu().sum(1, keepdim=True), (-p).relu().sum(1, keepdim=True))
+    remaining = (budget - bess.transfer_loss * moved).relu()
+    q = v * (bess.rating.square() - p.square()).relu().sqrt() * bess.reactive
+    loss = bess.q_loss * (q / bess.rating).square().sum(1, keepdim=True)
+    available = remaining * v.abs().amax(1, keepdim=True).square()
+    scale = torch.where(loss > available, (available / loss).sqrt(), 1.)
+    return torch.stack((p, q * scale), dim=-1)
+
+
 class ResidualCollector(TorchCollector):
-    """Before each observation, the economic MPC re-plans from the SoC of every selected lane (trainer.mpc)."""
+    """Replan the MPC from each active lane's SoC."""
 
     def __init__(self, trainer, count, scopes, training=False):
         super().__init__(trainer, count, scopes, training)
-        self.mpc, self.residual = trainer.mpc, trainer.config.residual
-        self.rating = self.env.case.bess[self.target].config["s_max_kva"]
-        self.base = torch.zeros(len(self.env.case.timestamps), device=self.env.device, dtype=self.env.dtype)  # kW
+        self.mpc = trainer.mpc
+        self.rating = trainer.bess["s_max_kva"]
+        self.base = self.env.zero_bess.new_zeros(len(trainer.case.timestamps))  # kW
+        self.battery = single(self.env.bess, self.target)
 
     def encode(self, obs, selected, *, clear=False):
-        lanes = selected.nonzero().flatten()
-        if len(lanes):  # no lane left at the end of the validation windows
-            index, soc = obs.index[lanes], obs.bess_soc[lanes, self.target]
+        if selected.any():
+            index, soc = obs.index[selected], obs.bess_soc[selected, self.target]
             power = self.mpc.act(index.tolist(), soc.tolist())[..., 0].sum(axis=1)
-            self.base[index] = torch.as_tensor(power, device=self.env.device, dtype=self.env.dtype)
+            self.base[index] = self.base.new_tensor(power)
         super().encode(obs, selected, clear=clear)
 
     def features(self, obs):
         return torch.cat((super().features(obs), (self.base[obs.index, None] / self.rating).float()), dim=-1)
 
-    def correct(self, actions, index):
-        """(lanes, 3, 2) in pu of the network base: the MPC power split over the phases plus the actor's P moved
-        between phases (zero sum) and its Q, each at most `residual` (config) of the phase range."""
-        p, q = (self.residual * actions.to(self.env.dtype) * (self.high - self.low) / 2).reshape(len(actions), 2, 3).unbind(1)
-        p = p - p.mean(dim=1, keepdim=True) + self.base[index][:, None] / 3 / self.env.base_kva
-        return torch.stack((p, q), dim=-1)
-
-    def command(self, actions, index, soc):
-        """Fall back to balanced MPC if physical clipping would violate the AC window."""
-        command = self.correct(actions, index)
-        if self.mpc.windows:
-            limits = [self.mpc.limits_at(self.env.case.timestamps[t])[:2] for t in index.tolist()]
-            lo, hi = command.new_tensor(limits).unbind(1)
-            p, q = (command * self.env.base_kva).unbind(-1)
-            point = self.env.bess.operate(soc, p[:, None], q[:, None], self.env.dt)
-            net = point.active_kw[:, self.target].sum(-1)
-            fallback = (net < lo - 1e-6) | (net > hi + 1e-6)
-            base = self.base[index].clamp(lo, hi) / (3 * self.env.base_kva)
-            command[fallback, :, 0] = base[fallback, None]
-            command[fallback, :, 1] = 0
-        return command
-
     def dispatch(self, lanes, actions, before):
-        dispatch = self.env.zero_bess.clone()
-        dispatch[lanes[:, None], self.target, self.phases, :] = self.command(actions, before.index[lanes], before.bess_soc[lanes])
+        env = self.env
+        command = radial(actions, self.base[before.index[lanes]], before.bess_soc[lanes, self.target, None], self.battery, env.dt)
+        dispatch = env.zero_bess.clone()
+        dispatch[lanes[:, None], self.target, self.phases] = command / env.base_kva
         return dispatch

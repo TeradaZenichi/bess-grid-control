@@ -87,11 +87,10 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(case_budget({"case": "case5_v3", "pu_h_per_step": 0.0004}, "case5_v3"), 0.0004)
 
     def test_settings_travel_with_the_checkpoint(self):
-        config = Config({"residual": 0.5, "multiplier_lr": 100.0, "initial_multiplier": 50.0})
+        config = Config({"multiplier_lr": 100.0, "initial_multiplier": 50.0})
         reloaded = Config(vars(config))  # what compare_grid and the trainer rebuild from checkpoint["settings"]
-        for name in ("residual", "multiplier_lr", "initial_multiplier", "voltage_budget"):
+        for name in ("multiplier_lr", "initial_multiplier", "voltage_budget"):
             self.assertEqual(getattr(reloaded, name), getattr(config, name))
-        self.assertEqual(Config().residual, 1.0)
         self.assertEqual((Config().multiplier_lr, Config().initial_multiplier), (2500.0, 1000.0))
 
 

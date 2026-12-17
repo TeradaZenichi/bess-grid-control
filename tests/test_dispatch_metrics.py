@@ -4,26 +4,26 @@ import unittest
 
 import numpy as np
 import torch
-from powerflow_torch_environment import MicrogridEnv, elements, load_case
+from powerflow_torch_environment import elements, load_case
 
 from controllers.base import Config
 from controllers.episodes import split_episodes
 from controllers.mpc.grid import EconomicMPC
-from controllers.residual_sac.collector import ResidualCollector
+from controllers.residual_sac.collector import radial, single
 from tools import compare_grid
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE = load_case(ROOT / "data/switzerland/5bus_v3/config.json")
 BESS = CASE.bess[0].config
+BATTERY = elements.BESS([BESS], [[True] * 3], device="cpu", dtype=torch.float64)
 TRANSFER = 2 * (1 - BESS["inverter_efficiency"])
 
 
 def execute(command, soc=0.5):
     """Run (lanes, 3, 2) commands through the Torch battery model of b1."""
-    battery = elements.BESS([BESS], [[True] * 3], device="cpu", dtype=torch.float64)
-    point = battery.operate(torch.full((len(command),), soc, dtype=torch.float64), torch.tensor(command[..., 0]),
-                            torch.tensor(command[..., 1]), CASE.dt_h)
+    state = torch.full((len(command),), soc, dtype=torch.float64)
+    point = BATTERY.operate(state, *torch.as_tensor(command).unbind(-1), CASE.dt_h)
     return point.active_kw.numpy(), point.reactive_kvar.numpy(), point.inverter_loss_kw.numpy()
 
 
@@ -51,40 +51,37 @@ class DispatchStepTest(unittest.TestCase):
 
 
 class ResidualCommandTest(unittest.TestCase):
-    def test_limit_after_phase_saturation(self):
-        collector = object.__new__(ResidualCollector)
-        env = collector.env = MicrogridEnv(CASE, num_envs=3)
-        mpc = collector.mpc = EconomicMPC(CASE, BESS, {})
-        collector.target, collector.residual = 0, 1.
-        collector.high = torch.tensor([40.] * 3 + [50.] * 3, dtype=env.dtype) / (3 * env.base_kva)
-        collector.low = -collector.high
-        index, soc = torch.arange(3), torch.full((3, 1), .5, dtype=env.dtype)
-        collector.base = torch.zeros(3, dtype=env.dtype)
-        actions = torch.tensor([[-1., 1., 1., 0., 0., 0.], [1., -1., -1., 0., 0., 0.], [.2, -.2, 0., .1, 0., 0.]])
-        raw = collector.command(actions, index, soc)
-        self.assertGreater(execute(raw.numpy() * env.base_kva)[0][0].sum(), 1.)
-        mpc.set_limits(dict(start=CASE.timestamps[0], steps=3, p_min_kw=0, p_max_kw=0))
-        np.testing.assert_allclose(mpc.act(index.tolist(), soc[:, 0].tolist()), 0.)
-        safe = collector.command(actions, index, soc)
-        torch.testing.assert_close(safe[2], raw[2])
-        np.testing.assert_allclose(execute(safe.numpy() * env.base_kva)[0].sum(axis=1), 0., atol=1e-6)
+    def test_zero_net_limit_allows_transfer(self):
+        mpc = EconomicMPC(CASE, BESS, {})
+        mpc.set_limits(dict(start=CASE.timestamps[0], steps=1, p_min_kw=0, p_max_kw=0))
+        base = torch.tensor(mpc.act([0], [.5])[..., 0].sum(1))
+        command = radial(torch.ones(1, 5), base, torch.tensor([[.5]]), BATTERY, CASE.dt_h)
+        p, q, _ = execute(command.numpy())
+        self.assertAlmostEqual(p.sum(), 0.)
+        self.assertGreater(abs(p).sum(), 0.)
+        self.assertGreater(abs(q).sum(), 0.)
+
+    def test_second_battery_uses_its_own_state(self):
+        bess = elements.BESS([BESS | {"e_cap_kwh": 400.0}, BESS], [[True] * 3] * 2, device="cpu", dtype=torch.float64)
+        soc, base = torch.tensor([[.5, .11]], dtype=torch.float64), torch.tensor([-3.8], dtype=torch.float64)
+        command = radial(torch.ones(1, 5), base, soc[:, 1:], single(bess, 1), CASE.dt_h)
+        point = bess.operate(soc, torch.stack((torch.zeros(1, 3), command[..., 0]), 1), torch.stack((torch.zeros(1, 3), command[..., 1]), 1), CASE.dt_h)
+        np.testing.assert_allclose(point.active_kw[0, 1], command[0, :, 0], atol=1e-6)
+        self.assertGreater(command[..., 0].std(), 0.)
 
     def test_zero_correction_is_the_economic_mpc_split_over_the_phases(self):
-        collector = object.__new__(ResidualCollector)
-        collector.residual, collector.base = 1.0, torch.tensor([12.0, -9.0], dtype=torch.float64)
-        collector.low, collector.high = torch.full((6,), -0.5, dtype=torch.float64), torch.full((6,), 0.5, dtype=torch.float64)
-        collector.env = type("Env", (), {"dtype": torch.float64, "base_kva": 100.0})()
-        command = collector.correct(torch.zeros(2, 6), torch.tensor([0, 1])).numpy() * 100.0
-        np.testing.assert_allclose(command[..., 0], [[4.0] * 3, [-3.0] * 3])  # EconomicMPC.act: power / 3 per phase
-        np.testing.assert_allclose(command[..., 1], 0.0)
+        base = torch.tensor([12., -9.], dtype=torch.float64)
+        command = radial(torch.zeros(2, 5), base, torch.full((2, 1), .5), BATTERY, CASE.dt_h)
+        np.testing.assert_allclose(command[..., 0], [[4.] * 3, [-3.] * 3])
+        np.testing.assert_allclose(command[..., 1], 0.)
 
-    def test_correction_keeps_the_requested_net_power(self):
-        collector = object.__new__(ResidualCollector)
-        collector.residual, collector.base = 1.0, torch.tensor([12.0], dtype=torch.float64)
-        collector.low, collector.high = torch.full((6,), -0.5, dtype=torch.float64), torch.full((6,), 0.5, dtype=torch.float64)
-        collector.env = type("Env", (), {"dtype": torch.float64, "base_kva": 100.0})()
-        command = collector.correct(torch.tensor([[1.0, -0.3, 0.2, 0.5, -1.0, 0.0]]), torch.tensor([0])).numpy() * 100.0
-        self.assertAlmostEqual(command[0, :, 0].sum(), 12.0)  # construction error zero before the environment limits
+    def test_empty_loss_budget_keeps_discharge_flexibility(self):
+        soc = torch.tensor([[.11]], dtype=torch.float64)
+        base = -(soc[:, 0] - .1) * 100 * .95 / CASE.dt_h
+        command = radial(torch.ones(1, 5), base, soc, BATTERY, CASE.dt_h)
+        self.assertAlmostEqual(command[..., 0].sum().item(), -3.8)
+        self.assertGreater(command[..., 0].std(), 0.)
+        self.assertLess(command[..., 1].abs().max(), 1e-6)
 
 
 class EvaluateDispatchTest(unittest.TestCase):

@@ -25,7 +25,7 @@ from controllers.mpc.grid import EconomicMPC, EdgeMPC, GridMPC, GridView
 from controllers.normalization import ObservationScaling
 from controllers.residual_sac import trainer as residual_trainer
 from controllers.sac import trainer
-from controllers.sac.torch_collection import TorchCollector, stack_states
+from controllers.sac.torch_collection import stack_states
 from controllers.sac.train import terminal_settlement
 
 
@@ -65,10 +65,10 @@ def policy(name, case, bess, scaling):
     its power moved between phases (its active power minus the phase mean), which need little energy.
     """
     if name.startswith("residual_sac/"):
-        return residual_policy(case_folder(case.path) / "unbalance" / name / "actor.pt", case, bess)
+        return sac_policy(case_folder(case.path) / "unbalance" / name / "actor.pt", residual_trainer)
     if name.startswith("sac/"):
         _, objective, path = name.split("/", 2)
-        return sac_policy(case_folder(case.path) / objective / "sac" / path / "actor.pt", case, bess)
+        return sac_policy(case_folder(case.path) / objective / "sac" / path / "actor.pt", trainer)
     if "+" in name:
         base, extra = (policy(part, case, bess, scaling) for part in name.split("+"))
         def combined(m):
@@ -97,54 +97,30 @@ def policy(name, case, bess, scaling):
     return lambda m: controller.act(m["index"], m["soc"])
 
 
-def sac_policy(path, case, bess):
-    """A trained SAC actor fed with the environment observation, as in its validation (deterministic)."""
+def sac_policy(path, factory):
+    """Use the trainer's deterministic actor and physical dispatch."""
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    specialist = trainer(checkpoint["settings"])
+    specialist = factory(checkpoint["settings"])
     _, _, scopes = specialist.prepare()
     specialist.actor.load_state_dict(checkpoint["actor"])
     specialist.actor.eval()
-    state = {}
+    collector = None
 
     @torch.no_grad()
     def act(m):
-        if not state:
-            state["collector"] = TorchCollector(specialist, len(m["index"]), scopes)
-        collector, obs = state["collector"], m["obs"]
-        collector.encode(obs, obs.active, clear=len(state) == 1)
-        state["started"] = True
-        lanes = range(len(m["index"]))
-        action = specialist.actor.deterministic_action(stack_states(collector._states(lanes).values()))
-        action = action.numpy()
-        if action.shape[1] == 1:  # total active power, split over the phases
-            power = action[:, 0] * specialist.actions.rating / 3
-            return np.stack((np.repeat(power[:, None], 3, axis=1), np.zeros((len(power), 3))), axis=-1)
-        values = specialist.actions.low + (action + 1) * (specialist.actions.high - specialist.actions.low) / 2
-        return values.reshape(len(values), 2, 3).transpose(0, 2, 1) * specialist.scaling.s_base_kva
-    return act
-
-
-
-def residual_policy(path, case, bess):
-    """A trained residual SAC: the economic MPC run on the actual SoC plus the actor's per-phase correction."""
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    specialist = residual_trainer(checkpoint["settings"])
-    _, _, scopes = specialist.prepare()
-    specialist.actor.load_state_dict(checkpoint["actor"])
-    specialist.actor.eval()
-    state = {}
-
-    @torch.no_grad()
-    def act(m):
-        if not state:
-            state["collector"] = specialist.COLLECTOR(specialist, len(m["index"]), scopes)
-        collector, obs = state["collector"], m["obs"]
-        collector.encode(obs, obs.active, clear=len(state) == 1)
-        state["started"] = True
-        action = specialist.actor.deterministic_action(stack_states(collector._states(range(len(m["index"]))).values()))
-        act.base = collector.base[obs.index].numpy()  # MPC net power of the same decision (kW)
-        return collector.command(action, obs.index, obs.bess_soc).numpy() * collector.env.base_kva
-    act.set_limits = specialist.mpc.set_limits
+        nonlocal collector
+        obs = m["obs"]
+        if collector is None:
+            collector = specialist.COLLECTOR(specialist, len(obs.index), scopes)
+        collector.encode(obs, obs.active)
+        lanes = obs.active.nonzero().flatten()
+        action = specialist.actor.deterministic_action(stack_states(collector._states(lanes.tolist()).values()))
+        if factory is residual_trainer:
+            act.base = collector.base[obs.index].numpy()
+        dispatch = collector.dispatch(lanes, action, obs)
+        return dispatch[:, collector.target].numpy() * collector.env.base_kva
+    if factory is residual_trainer:
+        act.set_limits = specialist.mpc.set_limits
     return act
 
 
