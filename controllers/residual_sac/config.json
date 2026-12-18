@@ -18,6 +18,6 @@
   "num_training_episodes": 80,
   "multiplier_lr": 2500.0,
   "initial_multiplier": 1000.0,
-  "voltage_budget": {"case": "case5_v3", "pu_h_per_step": 0.00038389211478357055,
-                     "source": "economic MPC alone, validation weeks of 2023 (12 x 7 days, 8064 active steps), voltage excess outside 0.95-1.05 pu summed over the phase nodes of the b1 node: 3.0957060136147128 pu.h / 8064; tools.compare_grid run 20261215_222630_validation_all (after the energy and causality fixes)"}
+  "voltage_budget": {"case": "case5_v3", "pu_h_per_step": 0.0003645896610122679,
+                     "source": "Economic MPC with T4 meter history, 13 training blocks of 2023, 9.835170695466939 pu.h / 26976 active steps, tools.compare_grid run 20261218_123050_train_mpc"}
 }

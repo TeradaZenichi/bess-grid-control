@@ -86,15 +86,30 @@ class NodeCostMPC(PowerLimits, BaseController):
 
     def __init__(self, bess, settings=None, *, scaling=None):
         from .grid import EconomicMPC  # late import: grid imports this module
-        self.parameters, self.scaling = deepcopy(bess), scaling
+        from .replay import MeterForecast
+        from ..normalization import ObservationScaling
+        self.parameters = deepcopy(bess)
         self.config = Config.controller("mpc", settings)
-        self.id, self.bus, self.extra_features = bess["id"], bess["bus"], ()
+        self.id, self.bus, self.extra_features = bess["id"], bess["bus"], ("branches",)
         case = shared_case(self.config.case_path)
+        self.scaling = scaling or ObservationScaling.from_case(case, self.bus)
+        self.demand = MeterForecast(case, bess, vars(self.config), 1)
         self.mpc = EconomicMPC(case, self.parameters, {}, settings=settings)
         self.steps = pd.Series(range(len(case.timestamps)), index=pd.DatetimeIndex(case.timestamps))
 
     def act(self, observation, objective=None):
         self.mpc.windows = self.windows
-        soc = observation["components"]["bess"][self.id]["soc_before_frac"]
-        power = self.mpc.act([self.steps[pd.Timestamp(observation["timestamp"])]], [soc])[0, :, 0].sum()
+        device = observation["components"]["bess"][self.id]
+        index = [self.steps[pd.Timestamp(observation["timestamp"])]]
+        previous = (sum(device["previous_p_kw"].values()) if "previous_p_kw" in device else
+                    sum(device["previous_p_pu"].values()) * self.scaling.s_base_kva)
+        loads = self.demand.predict([0], index, [meter_kw(observation["branches"], self.scaling) - previous])
+        power = self.mpc.act(index, [device["soc_before_frac"]], loads)[0, :, 0].sum()
         return TotalAction(float(power) / observation["base"]["s_base_kva"])
+
+
+def meter_kw(flows, scaling):
+    """Import at the local transformer terminal."""
+    return -scaling.s_base_kva * sum(row["p_flow_pu"] for row in flows
+                                     if row["element"].lower() == scaling.meter_element.lower()
+                                     and row["terminal"] == scaling.meter_terminal)

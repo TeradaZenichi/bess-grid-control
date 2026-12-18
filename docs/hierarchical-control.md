@@ -1,6 +1,6 @@
 # Contrato entre rede, nó e dispositivos
 
-Contrato experimental v0.1 · 16/12/2026 · [Literatura e plano de experimentos](hierarchical-validation.md) · [Treinamento, conflitos e LLMs](hierarchical-training.md)
+Contrato experimental v0.3 · 17/12/2026 · [Literatura e plano de experimentos](hierarchical-validation.md) · [Treinamento, conflitos e LLMs](hierarchical-training.md) · [Interesses e cooperação](stakeholders.md) · [Privacidade e GEE](privacy-emissions.md)
 
 **Decisão de arquitetura — C + D.** Cada dispositivo opera autonomamente mesmo que nunca receba uma mensagem. A mesma regra vale para o nó diante da rede.
 
@@ -10,6 +10,20 @@ Contrato experimental v0.1 · 16/12/2026 · [Literatura e plano de experimentos]
 [J1](papers/j1-bess.md) valida a operação autônoma e um subconjunto de C em ensaio separado. [J3](papers/j3-node.md) introduz D entre nó e dispositivos. [J4](papers/j4-network.md) aplica C e D entre rede e nós. As mensagens a seguir são uma especificação proposta para esses trabalhos.
 
 ## 1. Quem decide o quê
+
+Ver a [notação comum aos cinco artigos](notation.md) para índices, sinais e unidades.
+
+![Mensagens recebidas e enviadas por rede, nó, bateria, inversor fotovoltaico e agregador de recarga](papers/contracts.svg)
+
+Cada linha representa uma conexão. Por exemplo, o nó recebe a faixa da rede na segunda linha e define limites próprios para cada recurso nas três seguintes. Em D, qualquer controlador pode aceitar, recusar ou propor uma alternativa. A figura resume o contrato planejado. Em J1, apenas a faixa temporária de potência ativa total chega ao BESS.
+
+Na [arquitetura dos cinco trabalhos](papers/README.md), o operador externo é uma fonte opcional de solicitações. Em J4, um roteiro pode simular o operador do sistema a montante. Sem solicitação externa, a rede ainda precisa resolver congestionamentos compartilhados. Em J3, o roteiro representa diretamente a rede perante o nó.
+
+**O que chega à rede.** Informar ponto de medição, intervalo, grandeza, unidade e natureza da solicitação. Um teto obrigatório de importação de 2 MW na subestação das 18h às 21h é um limite C. Já um pedido D de redução de 300 kW requer perfil de referência, tolerância e eventual remuneração. A rede responde com a parcela viável e depois informa a entrega medida.
+
+**Exemplo de negociação.** Para reduzir a importação em 300 kW das 18h às 18h15, a rede consulta as ofertas e testa uma divisão inicial de 100 kW em T1, 150 kW em T2 e 50 kW em T4. Em T4, o nó consulta a bateria sobre descarregar 30 kW a partir do repouso e o agregador sobre adiar 20 kW de recarga. O agregador verifica se consegue recuperar os 5 kWh antes das partidas. Se recusar, o nó pode oferecer uma redução menor e a rede reavalia a divisão.
+
+Cada dispositivo escolhe sua atuação. O nó confere o efeito no transformador e a rede verifica os fluxos e a entrega na subestação. As somas acima são estimativas iniciais. Perdas e variações de carga podem exigir ajustes antes da confirmação.
 
 | Agente | Observa ou mantém localmente | Recebe do superior | Decide | Devolve ao superior |
 |---|---|---|---|---|
@@ -44,6 +58,50 @@ Aplicar C antes de calcular as alternativas. Na ausência de D, seguir a políti
 
 O agente aplica somente a primeira ação do plano local. A cada passo, atualiza os estados e preserva os compromissos ainda válidos. O plano previsto para amanhã só se torna obrigação após confirmação explícita para esse prazo. Registrar separadamente horizonte previsto, duração comprometida e validade da oferta.
 
+### Participação e pagamento em D
+
+Para o BESS, a [especificação de implementação](bess-contract-implementation.md) detalha a conversão de pedidos em restrições do MPC, a verificação no Torch e a liquidação.
+
+O [plano do operador do BESS](bess-operator.md) detalha a implementação, os testes de aceite e as referências para a primeira conexão entre prestador e comprador.
+
+Extensão proposta para J3 e J4. O comprador é o nível que solicita o serviço e o prestador é quem confirma a entrega. O nó pode exercer os dois papéis em conexões diferentes. O diagrama mostra o custo de oportunidade no caso cooperativo. Com proprietários distintos, divulgar o preço pedido e manter o custo privado no registro experimental.
+
+| Mensagem | Campos econômicos propostos | Efeito |
+|---|---|---|
+| `offer` ↑ | `option_id`, `ask_chf`, `valid_until` | Valor pedido pelo perfil completo, incluindo recuperação. Com operador comum, compartilhar `opportunity_cost_chf` para alocação |
+| `request` ↓ | `request_id`, `offer_id`, `option_id`, `payment_chf`, `settlement_rule` | Na seleção, propor valor total e regra de liquidação. Zero indica serviço gratuito. Uma consulta sem preço não firma compromisso |
+| `response` ↑ | `request_id`, `status`, `reason` | `accepted` confirma os termos selecionados. `rejected` encerra o pedido. `counteroffer` referencia nova oferta que exige seleção |
+| `report` ↑ | `request_id`, perfil entregue, desvios e recuperação | Prestador informa a execução. Comprador confere a entrega na fronteira acordada |
+| `settlement` ↓ | `request_id`, `settled_chf`, `reason` | Após a verificação, comprador comunica o valor reconhecido. Registrar a mesma transferência uma vez em cada lado, com sinais opostos |
+
+No ensaio inicial, pagar o valor fixo integral se o perfil cumprir as tolerâncias pactuadas em todos os passos e zero em caso contrário. Registrar separadamente falhas de medição como pendências. Se um novo limite C tornar a entrega inviável, priorizar segurança, avisar o comprador, registrar a causa e aplicar a regra acordada. Não oferecer a mesma capacidade duas vezes.
+
+Em S2 aplicar apenas C e registrar execução. Em S3 comparar D gratuito com D remunerado. Não exigir estes campos de J1. O [protocolo dos três cenários](stakeholders.md) define a comparação com S1.
+
+### Perfis de acesso e exceções ao fluxo de ofertas
+
+Registrar `information_profile` por conexão no cadastro. Aplicar a seleção de campos antes de montar observações, mensagens e históricos. O [perfil de informação](privacy-emissions.md) restringe o fluxo descrito acima, inclusive os dados visíveis no diagrama. Limites C, identificação, validade, compromisso e medição de entrega permanecem disponíveis. Separar registros de diagnóstico de J1 das mensagens enviadas ao nó.
+
+| Perfil | Ajuste em D |
+|---|---|
+| I1 | Permitir acesso privilegiado aos estados e modelos apenas no ensaio de referência |
+| I2 | Usar o catálogo agregado na conexão. Em S3 enviar preço pedido, sem revelar o custo privado |
+| I3 | Substituir o catálogo por faixa e preço do passo. Solicitar um alvo absoluto e revalidar localmente prazos e recuperação |
+| I4 | Omitir `offer`, `offer_id` e `option_id`. Enviar alvo absoluto, janela, tolerâncias e termos de pagamento. Responder apenas com aceite ou recusa, sem causa privada. Reportar entrega e liquidar por `request_id` |
+
+Em I3 e I4, identificar pedidos diretos por `request_id`. Uma resposta positiva confirma apenas o alvo e a janela explicitados. Bloquear campos privados também em mensagens de erro. Um agente com acesso I1 em simulação não pode repassar esses dados a outra conexão sob I2–I4.
+
+### Informação ambiental opcional em J3 e J4
+
+| Origem → destino | Campos propostos | Uso |
+|---|---|---|
+| Fonte de dados → nó ou rede | `carbon_forecast_kgco2e_per_kwh`, `issued_at`, `available_at`, `start`, `step_s`, `steps`, `source` | Previsão causal alinhada ao horizonte. Série realizada separada para avaliação |
+| Configuração do nó → J3 | `carbon_price_chf_per_kgco2e` | Peso do objetivo local. Não gera pagamento ao dispositivo |
+| Operador externo → rede, opcionalmente rede → nó | `carbon_budget_kgco2e`, `connection_id`, `start`, `step_s`, `steps` | Meta acumulada na fronteira indicada, distinta de um limite instantâneo C |
+| Coordenador → emissor da meta | `emissions_kgco2e`, `budget_excess_kgco2e`, `connection_id`, janela e fonte | Resultado agregado após a janela. Se o perfil restringir o relatório, calcular na avaliação com a medição autorizada |
+
+Esses campos ficam fora das interfaces de BESS, PV e EVSE. O nó traduz sua decisão em C para restrições operacionais e D para serviços voluntários. Uma meta ambiental não autoriza impor em C um serviço recusado em D.
+
 ## 3. Convenções comuns
 
 | Campo ou grandeza | Convenção proposta |
@@ -61,9 +119,9 @@ Usar dicionários nomeados no protótipo. O protocolo de transporte fica fora do
 
 ## 4. Como representar a flexibilidade
 
-Em J1, divulgar a faixa instantânea e o estado local para diagnóstico. Em D, calcular o custo de oportunidade como `J(alternativa) − J(autônomo)` sob os mesmos limites C, SoC inicial, previsões e horizonte. Incluir energia, perdas contabilizadas uma vez, desgaste, recuperação e o mesmo critério de ajuste terminal. Informar separadamente o impacto estimado na qualidade de tensão.
+Em J1, divulgar a faixa instantânea e o estado local para diagnóstico. Em D, calcular o [custo de oportunidade](stakeholders.md#2-custo-de-oportunidade-e-aceite) antes da receita do novo pedido, sob os mesmos limites C, estado inicial, previsões e horizonte. Incluir energia, perdas contabilizadas uma vez, desgaste, recuperação e o mesmo critério de ajuste terminal. Informar separadamente o impacto estimado na qualidade de tensão.
 
-Começar com poucas **trajetórias alternativas completas**, incluindo a operação local de referência. Cada alternativa contém `option_id`, `p_kw`, `q_inj_kvar`, duração, custo incremental em relação à referência, condições de validade e, se necessário, recuperação ou reserva final. Marcar se foi verificada no modelo para uma previsão específica ou em um conjunto de cenários. Informar probabilidade somente quando houver calibração.
+Começar com poucas **trajetórias alternativas completas**, incluindo a operação local de referência. Cada alternativa contém `option_id`, `p_kw`, `q_inj_kvar`, duração, custo incremental em S1 ou preço pedido em S3, condições de validade e, se necessário, recuperação ou reserva final. Marcar se foi verificada no modelo para uma previsão específica ou em um conjunto de cenários. Informar probabilidade somente quando houver calibração.
 
 Um perfil é uma escolha indivisível. Não combinar o maior P de uma opção com o maior Q de outra, nem selecionar o melhor passo de cada trajetória. Por exemplo, uma bateria com 10 kWh disponíveis nas células e eficiência de descarga de 0,95 pode entregar no máximo 9,5 kWh CA antes de outras perdas. Oferecer 20 kW durante 15 minutos não implica conseguir sustentá-los por uma hora.
 

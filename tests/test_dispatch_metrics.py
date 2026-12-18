@@ -9,6 +9,7 @@ from powerflow_torch_environment import elements
 from controllers.base import Config, shared_case
 from controllers.episodes import split_episodes
 from controllers.mpc.grid import EconomicMPC
+from controllers.sac import trainer
 from controllers.residual_sac.collector import radial, single
 from tools import compare_grid
 
@@ -54,7 +55,7 @@ class ResidualCommandTest(unittest.TestCase):
     def test_zero_net_limit_allows_transfer(self):
         mpc = EconomicMPC(CASE, BESS, {})
         mpc.set_limits(dict(start=CASE.timestamps[0], steps=1, p_min_kw=0, p_max_kw=0))
-        base = torch.tensor(mpc.act([0], [.5])[..., 0].sum(1))
+        base = torch.tensor(mpc.act([0], [.5], np.zeros((1, 96)))[..., 0].sum(1))
         command = radial(torch.ones(1, 5), base, torch.tensor([[.5]]), BATTERY, CASE.dt_h)
         p, q, _ = execute(command.numpy())
         self.assertAlmostEqual(p.sum(), 0.)
@@ -85,6 +86,39 @@ class ResidualCommandTest(unittest.TestCase):
 
 
 class EvaluateDispatchTest(unittest.TestCase):
+    def test_sac_and_comparison_settle_the_executed_transformer_power(self):
+        agent = trainer({"reward_term": "node_cost"})
+        _, _, scopes = agent.prepare()
+        c = agent.COLLECTOR(agent, 1, scopes)
+        window = dict(split_episodes(CASE)[1][5], episode_steps=2)
+        c.reset({0: window}, full=True)
+        obs = c.env.observe()
+        _, _, _, _, info = c.env.step()
+        power = -info["branches"].power_kva[0, c.meter, c.columns, 0].sum().item()
+        cost = power * obs.rates[0, int(power < 0)].item() * CASE.dt_h
+        c.reset({0: window}, full=True)
+        c.dispatch = lambda *args: c.env.zero_bess
+        c.step([0], torch.zeros(1, 1))
+        self.assertAlmostEqual(c.terms["node_cost"][0].item(), -cost)
+        self.assertAlmostEqual(c.demand.history[0][-1], power)
+        row = compare_grid.evaluate("idle", CASE, Config.controller("mpc"), BESS, [dict(window, episode_steps=1)])[0]
+        self.assertAlmostEqual(row["cost"], cost)
+
+    def test_history_subtracts_executed_power_after_clipping(self):
+        agent = trainer({"reward_term": "node_cost"})
+        _, _, scopes = agent.prepare()
+        c = agent.COLLECTOR(agent, 1, scopes)
+        c.reset({0: dict(split_episodes(CASE)[1][0], episode_steps=3)}, full=True)
+        request = c.env.zero_bess.clone()
+        request[0, c.target, :, 0] = 30 / c.env.base_kva
+        c.dispatch = lambda *args: request
+        rates = c.env.observe().rates[0]
+        c.step([0], torch.zeros(1, 1))
+        p = c.env.observe().previous_bess_pu[0, c.target, :, 0].sum().item() * c.env.base_kva
+        self.assertAlmostEqual(p, 40.)
+        meter = c.demand.history[0][-1] + p
+        self.assertAlmostEqual(-c.terms["node_cost"][0].item(), meter * rates[int(meter < 0)].item() * CASE.dt_h)
+
     def test_compare_grid_reports_dispatch_metrics_on_a_short_window(self):
         config = Config.controller("mpc")
         window = dict(split_episodes(CASE)[1][0], episode_steps=8)

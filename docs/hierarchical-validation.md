@@ -52,7 +52,7 @@ O [índice dos cinco artigos](papers/README.md) apresenta as dependências e del
 - Para P, calcular MAE em kW, erro máximo e soma de |P executado − P comprometido| vezes dt em kWh. Para Q, usar kvar e kvar.h. Nos serviços por fase, registrar também o pior erro de fase. Para metas de qualidade, publicar a métrica física no escopo solicitado.
 - Calcular custo incremental por simulações pareadas a partir do mesmo estado inicial, com o mesmo horizonte e ajuste final de energia. Observar o período de recuperação. Em campo, distinguir estimativa contrafactual de medição direta.
 - Somar energia e desgaste uma vez. Separar custo real de incentivos internos. Registrar excesso acumulado, tempo fora do limite e pior valor. O custo combinado é complementar à métrica do especialista.
-- Para comparar controladores, separar medições da bateria e do transformador, informação estimada e informação perfeita do interior da rede. Validar configurações selecionadas em OpenDSS e registrar divergências em relação ao Torch.
+- Para comparar controladores, separar medições da bateria e do transformador, informação estimada e informação perfeita do interior da rede. Em J1, seguir o [protocolo de validação cruzada](papers/j1-validacao.md) com controle em malha fechada no Torch e reprodução dos comandos no OpenDSS.
 
 ## 4. Decisões a registrar antes do primeiro ensaio
 

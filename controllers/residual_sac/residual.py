@@ -39,7 +39,7 @@ class ResidualSAC(SACTrainer):
 
     def loss_cost(self, collector, before, after):
         bess, target = self.bess, collector.target
-        power = collector.base[before.index]
+        power = collector.base
         cell = torch.where(power > 0, power * bess["eta_charge"], power / bess["eta_discharge"]) * self.case.dt_h
         expected = (before.bess_soc[:, target] + cell / bess["e_cap_kwh"]).clamp(bess["soc_min_frac"], bess["soc_max_frac"])
         lost = (expected - after.bess_soc[:, target]) * bess["e_cap_kwh"]

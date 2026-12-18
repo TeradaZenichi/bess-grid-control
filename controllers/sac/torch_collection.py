@@ -21,10 +21,9 @@ class TorchCollector:
         self.prices = torch.as_tensor(trainer.case.prices[:, 0], device=trainer.device)
         self.ahead = torch.arange(4, 97, 4, device=trainer.device)
         from ..base import Config as ControllerConfig  # late imports: mpc.replay imports sac.train
-        from ..mpc.replay import node_forecast
-        loads = node_forecast(trainer.case, trainer.bess, vars(ControllerConfig.controller("mpc")),
-                              config.observation_timezone)  # the same node load forecast as the MPC
-        self.forecast = torch.as_tensor(loads / scaling.meter_s_kva, device=trainer.device)
+        from ..mpc.replay import MeterForecast
+        self.demand = MeterForecast(trainer.case, trainer.bess, vars(ControllerConfig.controller("mpc")), count)
+        self.forecast = torch.zeros((count, 24), device=trainer.device)
         self.env = env = MicrogridEnv(trainer.case, num_envs=count, device=trainer.device,
                                      dtype=getattr(torch, config.dtype), controllers=scopes)
         self.count, self.config, self.scaling, self.actions = count, config, scaling, trainer.actions
@@ -37,6 +36,7 @@ class TorchCollector:
         self.nodes = [network.nodes.index(f"{bess.bus}.{phase}") for phase in (1, 2, 3)]
         meter = next(index for index, item in enumerate(network.elements)
                      if item.name.lower() == scaling.meter_element.lower())
+        self.meter = meter
         element = network.elements[meter]
         positions = range((scaling.meter_terminal - 1) * element.conductors, scaling.meter_terminal * element.conductors)
         by_node = {element.nodes[position]: position for position in positions}
@@ -75,10 +75,21 @@ class TorchCollector:
             vuf[:, None], obs.bess_soc[:, self.target:self.target + 1], previous,
             obs.rates / scaling.price_ref_per_kwh, self.calendar[obs.index],
             self.prices[(obs.index[:, None] + self.ahead).clamp(max=len(self.prices) - 1)] / scaling.price_ref_per_kwh,
-            self.forecast[obs.index].to(env.dtype),
+            self.forecast.to(env.dtype),
         ), dim=-1).float()
 
-    def encode(self, obs, selected, *, clear=False):
+    def update_forecast(self, obs, selected, loads):
+        hourly = loads.reshape(len(loads), 24, -1).mean(axis=-1)
+        self.forecast[selected] = self.forecast.new_tensor(hourly / self.scaling.meter_s_kva)
+
+    def encode(self, obs, selected, *, clear=False, loads=None):
+        if selected.any():
+            if loads is None:
+                meter = -obs.branches.power_kva[:, 0, self.columns, 0].sum(1)
+                previous = obs.previous_bess_pu[:, self.target, :, 0].sum(1) * self.env.base_kva
+                loads = self.demand.predict(selected.nonzero().flatten().tolist(), obs.index[selected].tolist(),
+                                            (meter - previous)[selected].tolist(), clear)
+            self.update_forecast(obs, selected, loads)
         sample = self.features(obs)
         previous_history = torch.zeros_like(self.history) if clear else self.history
         previous_mask = torch.zeros_like(self.mask) if clear else self.mask
@@ -126,17 +137,25 @@ class TorchCollector:
         lanes = torch.as_tensor(ids, device=env.device)
         before = env.observe()
         dispatch = self.dispatch(lanes, actions, before)
-        observation, _, terminated, failed, info = env.step(TensorAction(bess=dispatch), full_info=False)
+        observation, _, terminated, failed, info = env.step(TensorAction(bess=dispatch))
         if failed[lanes].any():
             raise RuntimeError("The Torch environment produced an invalid or nonconvergent transition")
-        self.encode(observation, observation.active)
-        states = self._states(ids)
+        meter = -info["branches"].power_kva[:, self.meter, self.columns, 0].sum(1)
+        executed = info["executed_bess"].active_kw[:, self.target].sum(1)
+        self.demand.record(ids, meter[lanes].cpu().numpy(), executed[lanes].cpu().numpy())
         rewards = info["rewards"]["controllers"][self.config.bess_id]
         self.terms = info["rewards"]["terms"][self.config.bess_id]  # raw value of each reward term
+        if "node_cost" in self.terms:
+            from ..mpc.replay import meter_reward
+            cost = meter_reward(meter, before.rates, env.dt)
+            rewards = rewards + cost - self.terms["node_cost"]
+            self.terms["node_cost"] = cost
         if self.trainer:
             rewards = self.trainer.reward(self, rewards, before, observation, terminated)
         elif self.validation_reward:
             rewards = self.validation_reward(self, rewards, before, observation)
+        self.encode(observation, observation.active)
+        states = self._states(ids)
         rewards = rewards.tolist()
         terminated, result = terminated.tolist(), []
         for lane in ids:

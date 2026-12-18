@@ -75,8 +75,12 @@ and energy above the calendar SoC, with the node balance and the energy balance 
 efficiencies. The energy left at the horizon end is valued at `terminal_price`. The node
 load comes from a forecast of the measured history (`similar_days`: mean of the last
 N days of the same day type). `NodeCostMPC` applies the first step in OpenDSS;
-`replay.run` replays it on the idle node load of the Torch environment, which is
-exact because the node cost is linear in the BESS power (BESS on the busbar).
+`replay.run` approximates the bill for offline tuning using an idle T4 trace.
+Closed-loop comparisons settle the actual net import on the LV side of T4, including cable losses.
+Before acting, `MeterForecast` subtracts the previous executed battery power from the reading.
+After each interval it stores the measured import minus the executed AC power in that lane.
+The history starts empty at every reset. The current-step regression uses only training rows
+whose entire lag set belongs to the same training window. The perfect MPC alone receives future loads.
 `python -m tests.mpc_forecast` selects the forecast and `terminal_price` on the
 training windows.
 
@@ -92,20 +96,19 @@ metrics and results: [grid-baselines.md](grid-baselines.md).
 
 ## SAC
 
-- Observation (56 features per step, MLP history of 8 steps): local phase voltages and
+- Observation (80 features per step, MLP history of 8 steps): local phase voltages and
   angles, meter P/Q and loading, VUF, SoC, previous executed P/Q, current prices,
-  calendar, and the buy price of the next 24 h. Scales in `normalization.py` and the
+  calendar, published buy prices and hourly means of the common 24 h demand forecast.
+  The residual also receives the MPC dispatch. Scales in `normalization.py` and the
   case `observation_scaling` block.
 - Action `p_soc`: one value, total active power limited by the energy available in the
   interval, split evenly over the phases, Q = 0.
 - Hooks of `SACTrainer`, overridden by each specialist: `scopes()` (reward terms),
   `initial_soc()`, `reward()` (training reward) and `settlement()` (terminal SoC at the
   end of a validation window).
-- `NodeCostSAC`: random initial SoC; reward relative to the idle battery (adds back the
-  node bill without the BESS, recovered from the node cost term) plus potential shaping
-  with the stored energy valued at the mean training buy price; windows are truncations
-  with bootstrap. The optimum is unchanged; validation and test use the real cost plus
-  the terminal settlement.
+- `NodeCostSAC` uses random initial SoC, metered cost, wear and potential shaping.
+  Validation and test include terminal settlement. Subtracting battery power from the
+  meter still leaves action-dependent losses, so training no longer adds back an idle bill.
 - Defaults: gamma 0.999, one-step targets, replay 100k, critic lr 2e-4, 40 episodes, 64 lanes.
 - Split (`training_split`): 2023 for training, days 15-21 of each month for
   validation; 2024 is the test year.
@@ -124,7 +127,8 @@ configuration.
   the economic MPC in closed loop (`NodeCostMPC`, the same forecasts as `EconomicMPC`). With
   `evaluation.replay` set to a `tools.compare_grid` name, it records that controller's per-phase commands
   in Torch and applies them open loop in OpenDSS (learned policies are checked this way). Reports the
-  node bill, voltages, VUF and loading; final verification only.
+  node bill, voltages, VUF and loading. The [J1 validation protocol](papers/j1-validacao.md)
+  specifies the matched T4 metrics and the scope of the open-loop comparison.
 
 ## Interface
 

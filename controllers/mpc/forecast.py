@@ -15,6 +15,11 @@ def forecast(history, weekdays, method, *, day=96, days=4):
         lags = np.array([[k for k in range(1, 7 * days) if ((w - k) % 7 >= 5) == (w >= 5)][:days] for w in range(7)])
     else:
         lags = np.full((7, 1), {"persistence": 0, "day": 1, "week": 7}[method])
-    if method == "persistence" or len(history) <= lags.max() * day:
+    if method == "persistence" or len(history) < day:
         return np.repeat(history[-1:], len(ahead), axis=0)
-    return history[len(history) - 1 + ahead[:, None] - lags[np.asarray(weekdays)] * day].mean(axis=1)
+    indices = len(history) - 1 + ahead[:, None] - lags[np.asarray(weekdays)] * day
+    valid = (indices >= 0) & (indices < len(history))
+    values = history[np.where(valid, indices, -1)]
+    mask = valid.reshape(valid.shape + (1,) * (history.ndim - 1))
+    count = mask.sum(axis=1)
+    return np.where(count, (values * mask).sum(axis=1) / count.clip(1), history[-1])

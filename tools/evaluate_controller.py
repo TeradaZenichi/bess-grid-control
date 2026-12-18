@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from controllers.base import Config, node_scope, shared_case
-from controllers.mpc.node_cost import NodeCostMPC
+from controllers.mpc.node_cost import NodeCostMPC, meter_kw
 from controllers.normalization import ObservationScaling
 from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, PhaseAction, Reward
 from opendss_environment.results_scripts.summary import save_summary
@@ -94,9 +94,15 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, repla
                     writer = csv.DictWriter(stream, fieldnames=["timestamp", *flows[0]])
                     writer.writeheader()
                 writer.writerows({"timestamp": info["timestamp"], **flow} for flow in flows)
-                node_costs.append({"timestamp": info["timestamp"], **{
-                    policy.id: Reward.get_costs(info["rewards"], policy.id)["node"] for policy in policies
-                }})
+                costs = {"timestamp": info["timestamp"]}
+                prices = info["observation_before"]["grid"]
+                for policy in policies:
+                    meter = meter_kw(flows, policy.scaling)
+                    costs[policy.id] = meter * prices["buy_price_per_kwh" if meter > 0 else "sell_price_per_kwh"] * env.dt
+                    if not replay:
+                        executed = sum(info["executed_action"]["bess"][policy.id]["p_net_pu"].values())
+                        policy.demand.record([0], np.array([meter]), executed * policy.scaling.s_base_kva)
+                node_costs.append(costs)
                 if (step + 1) % PROGRESS_STEPS == 0:
                     print(f"[{group}/{year}] {step + 1}/{steps}; {perf_counter() - started:.1f}s", flush=True)
                 if terminated or truncated:

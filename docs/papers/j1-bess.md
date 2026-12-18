@@ -10,6 +10,14 @@ Artigo de revista deste repositório · [Índice de publicações](README.md) ·
 
 O [contrato C + D](../hierarchical-control.md) orienta a integração futura. J1 testa separadamente a aplicação de limites opcionais (C). A negociação de serviços (D) começa em [J3](j3-node.md).
 
+## Como escolher a metodologia
+
+1. **Explorar objetivos isolados na validação.** Para economia, comparar ociosidade, MPC e SAC econômico (B1). Para tensão, desequilíbrio e sobrecarga, comparar regras e MPC específicos de cada objetivo. Testar SAC direto ou residual para um serviço adicional se houver uma hipótese clara de ganho. Registrar quais combinações foram avaliadas. Variar a arquitetura neural apenas para responder a uma pergunta específica, como o valor do histórico sob observação parcial.
+2. **Conciliar economia e qualidade elétrica.** Em B2 e B3, a pergunta principal é se a redistribuição por fase reduz o excesso de VUF a custo aceitável dentro do orçamento médio de tensão. Comparar MPC com regras, residual livre, penalidade fixa e CMDP sob informações equivalentes. Fixar as escolhas antes do teste anual e publicar também os casos em que a regra vence.
+3. **Verificar autonomia e integração.** Em B4, manter os pesos congelados e variar apenas os limites recebidos. B5 e B6 investigam mudanças nos vizinhos, transferência e validade física.
+
+**Interesse do proprietário.** Estimar o custo de oportunidade do serviço pela diferença de custo entre o controlador avaliado e o MPC econômico com as mesmas previsões, limites e SoC inicial. Incluir energia, desgaste e ajuste terminal. Decompor a diferença para mostrar quem poderia se beneficiar. A conta é apurada em T4. Atribuí-la ao proprietário da bateria pressupõe que ele também paga essa conta. A repartição de benefícios entre titulares distintos fica para J3.
+
 ## 1. Hipóteses e contribuições a demonstrar
 
 | Hipótese | Evidência necessária | Resultado que limita a conclusão |
@@ -43,22 +51,26 @@ O objetivo residual considera excesso de VUF acima de 2%, desgaste e energia per
 |---|---|---|
 | MPC, regras e SAC | [MPC econômico](../../controllers/mpc/node_cost.py), [regras](../../controllers/rules.py), [SAC econômico](../../controllers/sac/node_cost.py) | Congelar configurações e conferir igualdade de informação |
 | Residual e CMDP | [Variantes livre, fixa e CMDP](../../controllers/residual_sac/__init__.py), [busca residual](../../controllers/residual_sac/residual.py), [seleção por viabilidade](../../controllers/residual_sac/cmdp.py) | Executar ablações com o mesmo orçamento de experimentação |
-| Orçamento | [Configuração](../../controllers/residual_sac/config.json) registra 3,095706 pu.h em 8.064 passos do MPC econômico de validação, cerca de 0,000383892 pu.h/passo | Fixar o valor antes do teste. Recalcular em caso de mudança de cenário, malha, escopo ou modelo físico |
-| Avaliação | [compare_grid](../../tools/compare_grid.py) mede desvio, saturação, transferência e perdas para todas as sementes | Executar a campanha e validar o caminho residual completo em OpenDSS, inclusive com limites temporários |
+| Orçamento | [Configuração](../../controllers/residual_sac/config.json) registra 9,835171 pu·h em 26.976 passos do MPC econômico nos blocos de treino, cerca de 0,000364590 pu·h/passo | Manter o valor congelado na validação e no teste. Recalcular em caso de mudança de cenário, malha, escopo ou modelo físico |
+| Avaliação | [compare_grid](../../tools/compare_grid.py) avalia em malha fechada no Torch. [evaluate_controller](../../tools/evaluate_controller.py) reproduz os comandos no OpenDSS | Alinhar métricas de T4 e executar a [validação cruzada](j1-validacao.md) |
 | Integração | [MPC econômico](../../controllers/mpc/node_cost.py) recebe limites temporários. O [residual](../../controllers/residual_sac/collector.py) verifica a execução prevista. [Testes](../../tests/test_controller_messages.py) cobrem a interface nomeada | Avaliar B4 e implementar confirmação de mensagens para o nó |
 
 ## 3. Campanha experimental
 
+A [matriz de objetivos, controladores e sementes](j1-grid.md) detalha B1–B3, separa pilotos de comparações finais e define como verificar a informação disponível ao Edge MPC.
+
 | Ensaio | Desenho | Resultado a publicar |
 |---|---|---|
 | B1 · Energia | Ociosa, MPC com previsão, SAC econômico e MPC com previsão perfeita. Mesmo SoC inicial e ajuste terminal | Tabela de custo de energia, desgaste, ajuste terminal e economia frente à bateria ociosa |
-| B2 · Serviço | MPC, regras Volt-Var/Volt-Watt e balanceamento, MPC com cada regra, Edge MPC, residual, CMDP. Mostrar Grid MPC com informação interna em separado | Gráfico de custo incremental versus excesso de VUF, com orçamento de tensão e sobrecarga identificados |
+| B2 · Serviço | MPC, regras Volt-Var/Volt-Watt e balanceamento, MPC com cada regra, residual e CMDP. Incluir Edge MPC na comparação local após auditoria de informação. Grid MPC interno opcional em separado | Gráfico de custo incremental versus excesso de VUF, com orçamento de tensão e sobrecarga identificados |
 | B3 · Ablação | Fixar arquitetura, observações e sementes. Comparar sem correção, correção por regra, residual livre, penalidade fixa e multiplicador adaptativo | Distribuição por semente, curva do multiplicador, frequência de violação e perdas. Verificar se o ganho depende de saturação |
 | B4 · Integração mínima | Repetir a mesma trajetória sem mensagem, com faixa nominal e com limites ativos de carga ou descarga. Variar horário, duração e SoC inicial, incluindo saturação por fase | Equivalência sem restrição efetiva, número e duração de violações, pior desvio em kW, energia fora da faixa em kWh e efeito sobre custo, VUF e tensão |
 | B5 · Robustez | Com pesos congelados, trocar recarga imediata por recarga tarifária e limitada. Em cenários derivados, incluir PV com curvas locais. Variar um fator por vez e depois combinar | Variação frente ao cenário original e falhas por condição. Registrar se o previsor causal se adapta durante o ensaio |
-| B6 · Transferência e física | Repetir os principais métodos em um segundo alimentador, candidato IEEE 123 com extensão de baixa tensão documentada. Verificar convergência e custo em FP64. Separar transferência sem treino e novo treino | Tabela por rede e comparação Torch/OpenDSS com comandos idênticos, seguida de operação em malha fechada |
+| B6 · Transferência e física | [Validar o ambiente Torch com o OpenDSS](j1-validacao.md) sob comandos idênticos. Para a transferência entre alimentadores, considerar o IEEE 123 com extensão de baixa tensão documentada. Separar pesos congelados e novo treino | Erros físicos e temporais em FP64, efeito nas conclusões do J1 e resultados por alimentador |
 
 Para B5, usar controladores externos simples e identificados. O ensaio pode começar antes das outras publicações. Para B6, comparar agregados de escopos diferentes também por ponto de fase e unidade de tempo. O segundo alimentador é uma meta de validação, ainda sem resultado confirmado.
+
+**Decisão para J1.** Treinar e avaliar os controladores em malha fechada no Torch. Usar o OpenDSS para validar o ambiente por reprodução dos comandos em malha aberta. O MPC econômico também permite uma verificação em malha fechada. Executar o SAC em malha fechada no OpenDSS é opcional e fica reservado ao estudo de transferência entre simuladores ou à investigação de divergências relevantes.
 
 ### Seleção e avaliação
 
@@ -185,6 +197,8 @@ Das 10h às 12h UTC, uma carga planejada de +30 kW precisa ser revista. O BESS p
 **Para J3.** Reutilizar o estado e o histórico para simular alternativas, estimar custo de oportunidade e recuperação, negociar e registrar compromissos. Seguimento firme de P/Q, reserva e garantia de VUF exigem validação própria. Nenhum desses serviços integra os critérios de conclusão de J1.
 
 ## 5. Sequência de entrega
+
+O [plano do operador do BESS](../bess-operator.md) organiza a implementação futura de ofertas, compromissos e liquidação sem condicionar a conclusão de J1 à negociação.
 
 1. **Fechar a base física e econômica.** Executar os testes de energia, previsão, orçamento e métricas de despacho. Fixar versões e concluir B1.
 2. **Isolar o ganho do aprendizado.** Executar B2 e B3 com sementes pareadas. Comparar base do MPC, comando radial e execução. Identificar resultados anteriores à parametrização radial.

@@ -48,7 +48,7 @@ Closed loop in the Torch environment (exact three-phase power flow), validation 
 
 | Metric | Definition |
 |---|---|
-| Cost | node bill + cycle and calendar wear + terminal SoC settlement (as for the SAC) |
+| Cost | Net T4 LV meter bill including feeder losses + cycle and calendar wear + terminal SoC settlement |
 | Voltage excess | $\sum_t \sum_{i \in \mathcal{N}} [\max(0.95 - V_i, 0) + \max(V_i - 1.05, 0)]\,\Delta t$ (pu·h) and the share of steps with any node outside |
 | VUF excess | $\sum_t \sum_b \max(\mathrm{VUF}_b - 2, 0)\,\Delta t$ (%·h), $\mathrm{VUF}_b = 100\,\lvert V^-_b\rvert / \lvert V^+_b\rvert$, and the share of steps above 2 % |
 | Overload | $\sum_t \max(\max_j \lvert I_j\rvert / I_{rated} - 1, 0)\,\Delta t$ at the T4 LV terminal, hours above rating, peak loading |
@@ -154,7 +154,9 @@ the start of the step, not the values over the step it controls. The idle signal
 horizon, current step included, are forecast from their own past with the economic MPC
 forecaster (`similar_days`, 6 days, 28 days of history). The node load of the current step is a
 least-squares estimate from the start-of-step meter, the past loads and the calendar
-(`replay.current_load`, MAE 4.1 kW against 5.4 for persistence), also used by the economic MPC.
+(`replay.MeterForecast`), also used by the economic MPC and SAC. Each window uses only
+its own completed intervals. The first reading fills missing lags. The forecast averages
+available matching days and falls back to persistence when none are available.
 `_perfect` variants use the true signals (upper reference). Versions before 2026-12-07 took the
 true value of the current step, a 15-minute peek; their results are not comparable.
 
@@ -164,6 +166,9 @@ against the economic margin (about 1 CHF per day), so the grid term dominates an
 is secondary, an approximation of the constrained specialists of the research plan
 (minimize the grid term with cost ≤ idle + budget). One specialist per objective
 (`grid_voltage`, `grid_unbalance`, `grid_overload`) and one with all terms (`grid_all`).
+These four interior policies and their perfect variants are now [archived](../.legacy/grid_mpc.py).
+The active comparisons retain the economic MPC, its perfect reference and the four Edge policies.
+See the [T4 audit](papers/j1-grid.md#5-auditoria-da-demanda-de-t4) before using the pilot costs.
 
 **Solve.** HiGHS dual simplex, 0.1-0.3 s per step (6,432 variables, 12,768 inequality and
 288 equality rows with all terms), 15-40 min per controller on the validation weeks.
@@ -176,19 +181,21 @@ meter (information levels in `.planning/paper.md`). `EdgeMPC` is the same LP wit
 idle signals estimated from the edge:
 
 - Inputs, at each step: busbar voltage magnitudes (3) and negative sequence (2) and T4 meter
-  currents per phase (6, real and imaginary parts over the rating), measured at the start of the
-  step and over the intervals 1, 2 and 5 steps before (before the series start: the edge measured at
-  its start, never the realization of the step), plus the calendar (6).
+  currents per phase (6, real and imaginary parts over the rating), plus the calendar (6).
+  Use the local phase A reference and reconstruct current angles from voltage and meter P/Q.
+  Sample before acting at the current step and 1, 2 and 5 steps earlier, repeating the first
+  observation for missing history within each window.
 - Outputs: the idle signals over the step (node voltages, negative sequence, meter currents) in
   one MLP (two hidden layers of 128, ReLU, Adam 1e-3, 60 epochs, batch 256), fitted on the
   training windows of 2023 with the idle battery (cached in
-  `results/<case>/cache/v2/grid_edge_estimator_<id>.pt`).
+  `results/<case>/cache/v3/grid_local_edge_estimator_<id>.pt`).
 - The measured edge includes the BESS effect, which is removed with the constant sensitivities
   and the command held: idle edge ≈ measured edge − $J_{edge}\,u_{t-1}$. The estimate fills the
-  current step and the history of the `similar_days` forecast. History before the window start is
-  the idle run. The node load needs no correction (meter import minus the BESS power is exact).
+  current step and the electrical history of the `similar_days` forecast within the window.
+  With insufficient history the forecast repeats the latest estimate. The economic MPC and
+  Edge share the same causal node load forecast.
 
-Accuracy on the validation weeks (idle battery), with the information available when deciding:
+Pilot accuracy before the local phase reference and window history changes (idle battery):
 
 | Signal | R² | Violations detected |
 |---|---:|---:|
@@ -226,10 +233,10 @@ output $z \in [-1,1]^5$ selects a feasible three-phase dispatch in two radial st
   constraint: a Lagrange multiplier $\lambda \leftarrow \max(0, \lambda + \alpha(\bar\varepsilon^V - B^V))$,
   `initial_multiplier` 1000 CHF/pu·h and `multiplier_lr` $\alpha$ = 2500, rises while the mean excess
   of the active training lanes exceeds the budget). The
-  budget `voltage_budget` is the voltage excess of the economic MPC alone on the validation weeks,
-  per active step, and names its case (the trainer refuses another case): 5bus_v3, 3.0957 pu·h / 8064
-  = 3.839e-4 pu·h per step (2026-12-15, after the energy and causality fixes; the 5bus_v2 pilots used
-  4.31 / 8064). Each training row logs the shared multiplier and its own lane's mean excess and budget gap.
+  budget `voltage_budget` is the economic MPC voltage excess per active step on the training blocks.
+  For 5bus_v3, 9.835170695 pu·h / 26976 gives 0.000364590 pu·h per step.
+  Reproduce with `WINDOWS = "train"` and `python -m tools.compare_grid mpc`.
+  Each training row logs the shared multiplier and its own lane's mean excess and budget gap.
 - CMDP checkpoints and Optuna maximize the same score. Above budget it is minus the mean violation.
   Within budget it is π/2 − atan(specialist cost), using VUF, wear and the change in stored energy
   relative to the MPC. Terminal settlement stays in the reported adjusted cost.
@@ -245,6 +252,8 @@ Residual RL follows Bouchkati et al. (2025, arXiv 2506.19353) and Liu et al. (20
 arXiv 2408.06790).
 
 ## Results
+
+Historical pilots below use the previous accounting and forecast protocol.
 
 Validation weeks of 2023 (12 weeks, 8,064 steps), closed loop in the Torch environment, with the
 information available when deciding. Runs of 2026-12-06 to 08 on the laptop

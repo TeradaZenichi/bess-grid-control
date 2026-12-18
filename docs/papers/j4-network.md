@@ -6,7 +6,11 @@ Artigo de revista · Projeto futuro · [Índice de publicações](README.md) · 
 
 **Pergunta.** Quanto desempenho se perde ao substituir decisões individuais por ofertas agregadas de nós e quanto se economiza em informação, comunicação e tempo de cálculo?
 
+**Interesse da distribuidora.** Resolver restrições comuns aos nós e verificar o intercâmbio na subestação. Em R-A, comparar operação sem pedido externo com o [exemplo de redução de importação](../hierarchical-control.md#1-quem-decide-o-quê). Registrar quais nós foram acionados repetidamente, o custo incremental de cada um e a parcela do pedido que ficou sem atendimento. Os nós preservam a escolha dos dispositivos.
+
 ## Contribuições propostas
+
+Em R-A, repetir os [três cenários de cooperação](../stakeholders.md) entre rede e nós. Fixar a política interna dos nós e variar a participação entre níveis. Conferir os pagamentos por conexão e separar o saldo da distribuidora do custo coletivo.
 
 1. Quantificar a perda de flexibilidade causada pela representação agregada e pela decisão do coordenador em redes trifásicas desequilibradas.
 2. Avaliar o custo de escalar o número de nós, a diversidade das ofertas e o horizonte temporal sob restrições compartilhadas.
@@ -39,6 +43,10 @@ Ao interpretar R2−R1, igualar modelos, previsões e critérios tanto quanto po
 | R-C · Escala | Aumentar número de nós e dispositivos por nó separadamente. Repetir sob o mesmo orçamento de cálculo | Tempo de solução e de ponta a ponta, p95, memória, mensagens e decisões atrasadas |
 | R-D · Falhas | Atrasos, ofertas vencidas, nó indisponível e erro de previsão correlacionado | Violações durante contingência, duração da recuperação e parcela de pedidos não atendidos |
 | R-E · Adaptação opcional | Comparar pedido estruturado, interpretação determinística e LLM. Fixar o coordenador nodal e variar apenas a supervisão da rede | Erro de interpretação, inviabilidade antes e depois do verificador e ganho líquido frente ao OPF direto |
+| R-F · Privacidade | Variar I1–I4 entre rede e nós, mantendo a interface local fixa | Capacidade de inferir estados internos, tráfego, custo e entrega na subestação |
+| R-G · GEE | Comparar operação econômica, preços de carbono locais e orçamento global | Emissões na subestação, excesso de orçamento, perdas e custo por kg CO₂e reduzido |
+
+Aplicar o [protocolo de privacidade e GEE](../privacy-emissions.md). Em R-B muda a representação da oferta. Em R-F muda o acesso aos dados do prestador.
 
 Acompanhar a distribuição de reduções de serviço por nó e a energia adiada até a recuperação. Liquidar o custo no ponto de conexão da rede. Separar desgaste e pagamentos internos. Verificar no OpenDSS os casos críticos e uma amostra representativa de operação normal.
 

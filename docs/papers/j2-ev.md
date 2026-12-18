@@ -6,6 +6,8 @@ Artigo de revista · Projeto futuro · [Índice de publicações](README.md) · 
 
 **Pergunta.** Quanta carga pode ser adiada e recuperada antes da partida dos veículos quando o agregador conhece apenas as sessões presentes e informações imperfeitas sobre as saídas?
 
+**Interesses dos usuários e do operador.** O operador pode reduzir custos adiando a recarga, mas cada usuário precisa de energia até a partida. Comparar com a recarga autônoma sob os mesmos limites. Reportar a distribuição do custo e do déficit por sessão e quantos usuários ficaram em pior situação mesmo quando o custo agregado caiu.
+
 ## Contribuições propostas
 
 1. Representar a flexibilidade por trajetórias que incluam redução, recuperação e energia inadiável por prazo, conservando a possibilidade de alocação por veículo.

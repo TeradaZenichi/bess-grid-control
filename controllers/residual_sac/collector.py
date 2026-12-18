@@ -54,22 +54,21 @@ class ResidualCollector(TorchCollector):
         super().__init__(trainer, count, scopes, training)
         self.mpc = trainer.mpc
         self.rating = trainer.bess["s_max_kva"]
-        self.base = self.env.zero_bess.new_zeros(len(trainer.case.timestamps))  # kW
+        self.base = self.env.zero_bess.new_zeros(count)  # kW
         self.battery = single(self.env.bess, self.target)
 
-    def encode(self, obs, selected, *, clear=False):
-        if selected.any():
-            index, soc = obs.index[selected], obs.bess_soc[selected, self.target]
-            power = self.mpc.act(index.tolist(), soc.tolist())[..., 0].sum(axis=1)
-            self.base[index] = self.base.new_tensor(power)
-        super().encode(obs, selected, clear=clear)
+    def update_forecast(self, obs, selected, loads):
+        super().update_forecast(obs, selected, loads)
+        index, soc = obs.index[selected], obs.bess_soc[selected, self.target]
+        power = self.mpc.act(index.tolist(), soc.tolist(), loads)[..., 0].sum(axis=1)
+        self.base[selected] = self.base.new_tensor(power)
 
     def features(self, obs):
-        return torch.cat((super().features(obs), (self.base[obs.index, None] / self.rating).float()), dim=-1)
+        return torch.cat((super().features(obs), (self.base[:, None] / self.rating).float()), dim=-1)
 
     def dispatch(self, lanes, actions, before):
         env = self.env
-        command = radial(actions, self.base[before.index[lanes]], before.bess_soc[lanes, self.target, None], self.battery, env.dt)
+        command = radial(actions, self.base[lanes], before.bess_soc[lanes, self.target, None], self.battery, env.dt)
         dispatch = env.zero_bess.clone()
         dispatch[lanes[:, None], self.target, self.phases] = command / env.base_kva
         return dispatch

@@ -4,7 +4,7 @@ The multiplier rises while the training lanes exceed the voltage budget and fall
 ascent). Feasible checkpoints rank by specialist cost, infeasible ones by excess above budget.
 
 Budget (config.json `voltage_budget`): voltage excess of the economic MPC alone, pu.h per active step, summed over
-the phase nodes of the BESS node (busbar and feeders, as tools.compare_grid), on the validation weeks of the case it
+the phase nodes of the BESS node (busbar and feeders, as tools.compare_grid), on the training blocks of the case it
 names; `case` must match the case name, so a budget is never applied to another case silently.
 """
 from math import atan, pi
@@ -19,7 +19,7 @@ def case_budget(budget, case_name):
     """The calibrated budget (pu.h per step) of this case; an error for another case or a pending calibration."""
     if budget["case"] != case_name or budget["pu_h_per_step"] is None:
         raise ValueError(f"voltage_budget is for {budget['case']} ({budget['pu_h_per_step']}), the case is {case_name}: "
-                         "calibrate it with tools.compare_grid mpc")
+                         "calibrate it with tools.compare_grid mpc on training blocks")
     return budget["pu_h_per_step"]
 
 

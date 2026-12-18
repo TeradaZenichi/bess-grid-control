@@ -2,9 +2,8 @@
 
 The power flow is linearized around the idle-battery operating point with constant sensitivities
 (central differences of the Torch power flow averaged over sample times of the training year;
-Bolognani & Dorfler 2015, Bernstein et al. 2018). The idle signals (node load, node voltage
-magnitudes, negative-sequence voltage, transformer currents) come from one idle run of the Torch
-environment, cached like the node load; the MPC forecasts them from their own past (similar days).
+Bolognani & Dorfler 2015, Bernstein et al. 2018). Idle signals calibrate the estimator.
+During operation, the MPC receives demand forecasts from the actual T4 meter history.
 Norms of complex signals use an outer polygon (|z| <= t / cos(pi / SIDES)), so limits stay convex.
 EdgeMPC measures only the edge of the node (busbar and transformer meter) and estimates the interior
 (house voltages, feeder negative sequence) with an MLP fitted on the training windows.
@@ -25,7 +24,7 @@ from ..normalization import ObservationScaling
 from ..sac.observation import calendar_features
 from .forecast import forecast
 from .node_cost import PowerLimits, plan as node_plan
-from .replay import current_load, idle_run, measured_load, node_load, past
+from .replay import idle_run, node_load, past
 
 
 SIDES = 8  # polygon sides for the norm of a complex signal
@@ -57,13 +56,17 @@ class GridView:
         self.target = next(index for index, item in enumerate(case.bess) if item.id == bess["id"])
         self.busbar = np.array([network.nodes[i].rsplit(".", 1)[0] == bess["bus"] for i in self.nodes])  # edge nodes
 
-    def signals(self, voltage, currents):
-        """Voltage magnitudes (pu), negative sequence (% of the positive one) and meter currents (/ rating)."""
-        phasor = torch.complex(*voltage.unbind(dim=-1)).cpu().numpy()
-        magnitude = np.abs(phasor[:, self.nodes])
-        three = phasor[:, self.phases]
+    def signals(self, voltage, branches, local=False):
+        """Phasors relative to phase A. Online use only busbar voltage, meter P/Q and loading."""
+        phases = self.phases[:1] if local else self.phases
+        three = torch.view_as_complex(voltage[:, phases]).cpu().numpy()
+        magnitude = np.abs(three[:, 0]) if local else voltage[:, self.nodes].norm(dim=-1).cpu().numpy()
+        three = three * np.exp(-1j * np.angle(three[:, :1, :1]))
         negative = 100 * (three @ SEQUENCE) / np.abs(three @ SEQUENCE[[0, 2, 1]])
-        current = torch.complex(*currents[:, self.meter, self.columns].unbind(dim=-1)).cpu().numpy() / self.rating
+        meter = 0 if local else self.meter
+        power = torch.view_as_complex(branches.power_kva[:, meter, self.columns]).cpu().numpy()
+        loading = branches.current_amps[:, meter, self.columns].norm(dim=-1).cpu().numpy() / self.rating
+        current = loading * np.exp(1j * (np.angle(three[:, 0]) - np.angle(power)))
         return magnitude, np.stack((negative.real, negative.imag), axis=-1), np.stack((current.real, current.imag), axis=-1)
 
 
@@ -73,12 +76,12 @@ def idle_signals(case, bess, view, *, measured=False):
     measured: the measurement at the start of each step instead, what a controller observes before
     acting (new loads, devices still at their previous operating point).
     """
-    path = cache_folder(case.path) / f"grid_idle{'_measured' * measured}_{bess['id']}.npz"
+    path = cache_folder(case.path) / f"grid_local_idle{'_measured' * measured}_{bess['id']}.npz"
     if path.exists():
         return dict(np.load(path))
     def record(env, before, info):
-        values = (view.signals(before.voltage_pu, env.sim.diagnostics.terminals(before.voltage_pu).current_amps) if measured
-                  else view.signals(info["executed_voltage_pu"], info["branches"].current_amps))
+        values = (view.signals(before.voltage_pu, env.sim.diagnostics.terminals(before.voltage_pu)) if measured
+                  else view.signals(info["executed_voltage_pu"], info["branches"]))
         return dict(zip(("magnitude", "negative", "current"), values))
     result = idle_run(case, record)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +93,7 @@ def sensitivities(case, bess, view, settings):
     """Constant derivatives of the signals with respect to (p_a, p_b, p_c, q_a, q_b, q_c), per kW or kvar."""
     train = np.concatenate([np.arange(w["start_step"], w["end_step_exclusive"]) for w in split_episodes(case)[0]])
     samples = train[np.linspace(0, len(train) - 1, settings["sensitivity_samples"]).astype(int)]
-    path = cache_folder(case.path) / f"grid_sensitivity_train_{bess['id']}_{len(samples)}_{settings['sensitivity_kw']}.npz"
+    path = cache_folder(case.path) / f"grid_local_sensitivity_train_{bess['id']}_{len(samples)}_{settings['sensitivity_kw']}.npz"
     if path.exists():
         return dict(np.load(path))
     delta, sums = settings["sensitivity_kw"], {}
@@ -103,7 +106,7 @@ def sensitivities(case, bess, view, settings):
                 dispatch[:, row, view.target, coordinate % 3, coordinate // 3] = sign * delta / env.base_kva
         _, _, _, _, info = env.step(TensorAction(bess=dispatch.reshape(env.zero_bess.shape)), full_info=True)
         for name, value in zip(("magnitude", "negative", "current"),
-                               view.signals(info["executed_voltage_pu"], info["branches"].current_amps)):
+                               view.signals(info["executed_voltage_pu"], info["branches"])):
             value = value.reshape(len(chunk), 6, 2, *value.shape[1:])
             derivative = (value[:, :, 0] - value[:, :, 1]) / (2 * delta)  # (samples, coordinate, ...)
             sums[name] = sums.get(name, 0) + np.moveaxis(derivative, 1, -1).sum(axis=0)
@@ -251,60 +254,62 @@ def plan(idle, buy, sell, energy, bess, dt, settings, model, weights, limits, ca
     return np.stack((p, q), axis=-1)
 
 
-class GridMPC:
+class _MPC:
     """Batched receding-horizon policy: forecast the idle signals, solve the LP, apply the first step."""
 
     def __init__(self, case, bess, weights, *, perfect=False, settings=None):
         self.case, self.bess, self.weights, self.perfect = case, deepcopy(bess), weights, perfect
         self.settings = vars(Config.controller("mpc", settings))
-        self.view = GridView(case, bess)
-        self.idle = idle_signals(case, bess, self.view) | {"load": node_load(case, bess)}
-        self.model = sensitivities(case, bess, self.view, self.settings["grid"])
+        self.idle = {"load": node_load(case, bess)} if perfect else {}
+        self.first = {}
+        if weights:
+            self.view = GridView(case, bess)
+            self.idle.update(idle_signals(case, bess, self.view))
+            self.model = sensitivities(case, bess, self.view, self.settings["grid"])
+            self.measured = idle_signals(case, bess, self.view, measured=True)
         self.prices = np.asarray(case.prices)
         self.weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(self.settings["observation_timezone"]).day_of_week.to_numpy()
         self.limits = case.config["voltage_limits"]
-        self.current = current_load(case, bess, self.settings["observation_timezone"])  # node load of the step
-        # Measurements before the first step of the series: the only history at t = 0.
-        self.first = {name: value[0] for name, value in idle_signals(case, bess, self.view, measured=True).items()}
-        self.first["load"] = measured_load(case, bess)[0]
 
     known = ()  # signals whose value over the current step the controller already has (EdgeMPC: its estimates)
-    # The node load of the current step is estimated by `current_load`, from the same information as the SAC.
 
-    def forecasts(self, t):
+    def forecasts(self, t, load):
         """Idle signals over the horizon: forecast from the past intervals (the current step included) unless known.
         At t = 0 the history is the measurement before the step (`past`)."""
         s, day = self.settings, round(24 / self.case.dt_h)
-        window = slice(t, min(t + s["horizon_hours"] * day // 24, len(self.idle["load"])))
+        window = slice(t, min(t + s["horizon_hours"] * day // 24, len(self.prices)))
         if self.perfect:
             return {name: value[window] for name, value in self.idle.items()}
         result = {}
         for name, value in self.idle.items():
             known = name in self.known
-            history = past(value, t, s["history_days"] * day, self.first[name])
+            if known:
+                history = value[max(self.start[t], t - s["history_days"] * day):t + 1]
+            else:
+                history = past(value, t, s["history_days"] * day, self.first[name])
             ahead = forecast(history, self.weekdays[t + known:window.stop], s["forecast"], day=day, days=s["forecast_days"])
             result[name] = np.concatenate((value[t:t + 1], ahead)) if known else ahead
-        result["load"][0] = self.current[t]
+        result["load"] = load[:window.stop - t]
         return result
 
-    def act(self, index, soc):
+    def act(self, index, soc, loads):
         """(lanes, 3, 2) BESS power per phase for the decision steps `index` and SoC `soc` of each lane."""
         dt, result = self.case.dt_h, []
-        for t, value in zip(index, soc):
-            idle = self.forecasts(int(t))
+        for t, value, load in zip(index, soc, loads):
+            idle = self.forecasts(int(t), load)
             window = slice(int(t), int(t) + len(idle["load"]))
             result.append(plan(idle, self.prices[window, 0], self.prices[window, 1], value * self.bess["e_cap_kwh"],
                                self.bess, dt, self.settings, self.model, self.weights, self.limits))
         return np.array(result)
 
 
-class EconomicMPC(PowerLimits, GridMPC):
+class EconomicMPC(PowerLimits, _MPC):
     """The node-cost MPC (node_cost.plan), balanced over the phases."""
 
-    def act(self, index, soc):
+    def act(self, index, soc, loads):
         result = []
-        for t, value in zip(index, soc):
-            idle = self.forecasts(int(t))
+        for t, value, load in zip(index, soc, loads):
+            idle = self.forecasts(int(t), load)
             window = slice(int(t), int(t) + len(idle["load"]))
             power = node_plan(idle["load"], self.prices[window, 0], self.prices[window, 1], value * self.bess["e_cap_kwh"],
                               self.bess, self.case.dt_h, self.settings["terminal_price"], self.settings["degradation"],
@@ -318,16 +323,19 @@ class EdgeEstimator:
     """Idle signals of a step (all nodes, negative sequence, meter currents) from what the edge shows before it.
 
     Edge (busbar voltage magnitudes and negative sequence, meter currents, own effect removed) measured
-    at the start of the step and over the intervals EDGE_LAGS before, plus the calendar: what a
+    at the start of this step and previous steps, plus the calendar: what a
     controller knows when it decides. The edge over the step itself is not known yet. One MLP for all
     signals, fitted on the training windows of the case with the idle battery (weights cached).
     """
 
     def __init__(self, case, bess, view, idle, measured, timezone_name):
         self.busbar, self.calendar = view.busbar, calendar_features(case.timestamps, timezone_name)
-        path = cache_folder(case.path) / f"grid_edge_estimator_{bess['id']}.pt"
-        x = self.features(measured, idle, np.arange(len(idle["magnitude"])))
-        y = np.column_stack([idle[name].reshape(len(x), -1) for name in ("magnitude", "negative", "current")])
+        path = cache_folder(case.path) / f"grid_local_edge_estimator_{bess['id']}.pt"
+        windows = split_episodes(case)[0]
+        steps = np.concatenate([np.arange(w["start_step"], w["end_step_exclusive"]) for w in windows])
+        start = np.concatenate([np.full(w["episode_steps"], w["start_step"]) for w in windows])
+        x = self.features(measured, steps, start)
+        y = np.column_stack([idle[name][steps].reshape(len(x), -1) for name in ("magnitude", "negative", "current")])
         self.net = torch.nn.Sequential(torch.nn.Linear(x.shape[1], EDGE_HIDDEN), torch.nn.ReLU(),
                                        torch.nn.Linear(EDGE_HIDDEN, EDGE_HIDDEN), torch.nn.ReLU(),
                                        torch.nn.Linear(EDGE_HIDDEN, y.shape[1]))
@@ -336,16 +344,14 @@ class EdgeEstimator:
             self.net.load_state_dict(saved["net"])
             self.x_mean, self.x_std, self.y_mean, self.y_std = saved["scales"]
             return
-        train = torch.as_tensor(np.concatenate([np.arange(w["start_step"], w["end_step_exclusive"])
-                                                for w in split_episodes(case)[0]]))
-        (self.x_mean, self.x_std), (self.y_mean, self.y_std) = ((a[train].mean(0), a[train].std(0) + 1e-9) for a in (x, y))
+        (self.x_mean, self.x_std), (self.y_mean, self.y_std) = ((a.mean(0), a.std(0) + 1e-9) for a in (x, y))
         inputs = torch.tensor((x - self.x_mean) / self.x_std, dtype=torch.float32)
         targets = torch.tensor((y - self.y_mean) / self.y_std, dtype=torch.float32)
         torch.manual_seed(0)
         self.net.apply(lambda m: m.reset_parameters() if isinstance(m, torch.nn.Linear) else None)
         optimizer = torch.optim.Adam(self.net.parameters(), 1e-3)
         for _ in range(EDGE_EPOCHS):
-            for batch in train[torch.randperm(len(train))].split(256):
+            for batch in torch.randperm(len(x)).split(256):
                 loss = (self.net(inputs[batch]) - targets[batch]).square().mean()
                 optimizer.zero_grad(), loss.backward(), optimizer.step()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -355,59 +361,46 @@ class EdgeEstimator:
         return np.column_stack((signals["magnitude"][steps][:, self.busbar], signals["negative"][steps, 0],
                                 signals["current"][steps].reshape(len(steps), -1)))
 
-    def features(self, measured, last, steps):
-        """measured: edge at the start of each step; last: edge over each step (only past steps are used; before
-        the series, the edge measured at its start)."""
-        start = self.electrical(measured, np.zeros_like(steps))
+    def features(self, measured, steps, start=0):
+        """Use only pre-action samples from this window."""
         return np.column_stack((self.electrical(measured, steps), self.calendar[steps],
-                                *(np.where((steps < lag)[:, None], start, self.electrical(last, np.maximum(steps - lag, 0)))
-                                  for lag in EDGE_LAGS)))
+                                *(self.electrical(measured, np.maximum(steps - lag, start)) for lag in EDGE_LAGS)))
 
-    def fill(self, idle, measured, last, steps):
-        """Write the estimated idle signals of `steps` into `idle` (in place)."""
+    def fill(self, idle, measured, steps, start):
+        """Write the estimated idle signals of the current steps."""
         with torch.no_grad():
-            x = torch.tensor((self.features(measured, last, steps) - self.x_mean) / self.x_std, dtype=torch.float32)
+            x = torch.tensor((self.features(measured, steps, start) - self.x_mean) / self.x_std, dtype=torch.float32)
             estimate = self.net(x).numpy() * self.y_std + self.y_mean
         for name in ("magnitude", "negative", "current"):
             size = idle[name][0].size
             idle[name][steps], estimate = estimate[:, :size].reshape(len(steps), *idle[name].shape[1:]), estimate[:, size:]
 
 
-class EdgeMPC(GridMPC):
-    """Grid MPC that measures only the edge of the node (busbar and transformer meter).
-
-    When it decides, it knows the edge at the start of the step (as the SAC) and over the past
-    intervals; it removes its own effect from both with the constant sensitivities and the command it
-    held, stores them as history and estimates the idle signals of the step (interior included) with
-    EdgeEstimator. History before the window start is the idle run (the controller is assumed to have
-    run before). The node load needs no correction: the meter import minus the BESS power is exact.
-    """
+class EdgeMPC(_MPC):
+    """Estimate the interior from local pre-action measurements since the window opened."""
 
     known = ("magnitude", "negative", "current")
 
     def __init__(self, case, bess, weights, *, settings=None):
         super().__init__(case, bess, weights, settings=settings)
-        self.measured = idle_signals(case, bess, self.view, measured=True)
-        self.last = {name: value.copy() for name, value in self.idle.items()}  # edge over past intervals
         self.estimator = EdgeEstimator(case, bess, self.view, self.idle, self.measured, self.settings["observation_timezone"])
-        self.idle = {name: value.copy() for name, value in self.idle.items()}
-        self.estimator.fill(self.idle, self.measured, self.last, np.arange(len(self.idle["magnitude"])))
+        self.start = np.arange(len(self.prices))
+        self.starts = None
+        for name in self.known:
+            self.idle[name] = np.zeros_like(self.idle[name])
+            self.measured[name] = np.zeros_like(self.measured[name])
 
-    def remove(self, signals, steps, edge, u):
-        """Store the edge measurement `edge` at `steps` of `signals`, minus the effect of the BESS command u."""
+    def act(self, index, soc, loads, edge, previous):
+        """Remove the previous dispatch from the local measurements before estimation."""
+        steps = np.asarray(index)
+        if self.starts is None:
+            self.starts = steps.copy()
+        self.start[steps] = self.starts
+        u = np.concatenate((previous[..., 0], previous[..., 1]), axis=1)
         magnitude, negative, current = edge
         busbar = self.view.busbar
-        signals["magnitude"][np.ix_(steps, busbar)] = magnitude[:, busbar] - u @ self.model["magnitude"][busbar].T
-        signals["negative"][steps, 0] = negative[:, 0] - u @ self.model["negative"][0].T
-        signals["current"][steps] = current - np.einsum("jkc,lc->ljk", self.model["current"], u)
-
-    def act(self, index, soc, edge, last, previous):
-        """edge: (magnitude (lanes, N), negative (lanes, B, 2), current (lanes, 3, 2)) at the start of the step;
-        last: the same over the previous interval, or None at the start of a window; previous: (lanes, 3, 2)
-        BESS command of the previous interval, still held (p kW + charge, q kvar + injected)."""
-        u, steps = np.concatenate((previous[..., 0], previous[..., 1]), axis=1), np.asarray(index)
-        self.remove(self.measured, steps, edge, u)
-        if last is not None:
-            self.remove(self.last, steps - 1, last, u)
-        self.estimator.fill(self.idle, self.measured, self.last, steps)
-        return super().act(index, soc)
+        self.measured["magnitude"][np.ix_(steps, busbar)] = magnitude - u @ self.model["magnitude"][busbar].T
+        self.measured["negative"][steps, 0] = negative[:, 0] - u @ self.model["negative"][0].T
+        self.measured["current"][steps] = current - np.einsum("jkc,lc->ljk", self.model["current"], u)
+        self.estimator.fill(self.idle, self.measured, steps, self.starts)
+        return super().act(index, soc, loads)

@@ -49,6 +49,11 @@ class ControllerEvaluationTest(unittest.TestCase):
                 self.assertEqual(local_start, pd.Timestamp(f"{year}-01-01", tz="Europe/Zurich"))
                 self.assertAlmostEqual(buses.grid_cost.sum(), metadata["metrics"]["feeder_cost"])
                 self.assertAlmostEqual(nodes.b1.sum(), metadata["metrics"]["node_cost_b1"])
+                mpc = act.call_args_list[0 if year == 2023 else 4].args[0]
+                meter = branches[(branches.element.str.lower() == "transformer.t4") & (branches.terminal == 2)]
+                power = -meter.groupby("timestamp", sort=False).p_flow_pu.sum().to_numpy() * mpc.scaling.s_base_kva
+                rates = mpc.mpc.prices[mpc.steps[pd.to_datetime(nodes.timestamp, utc=True)].to_numpy()]
+                np.testing.assert_allclose(nodes.b1, power * np.where(power > 0, *rates.T) * 0.25)
                 self.assertEqual(branches.timestamp.nunique(), 4)
                 self.assertIn("bess_b1_soc_frac", devices.columns)
                 self.assertIn("bess_b1_a_p_net_kw", devices.columns)

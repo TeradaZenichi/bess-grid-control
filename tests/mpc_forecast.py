@@ -10,7 +10,7 @@ from powerflow_torch_environment import load_case
 from controllers.base import Config as ControllerConfig
 from controllers.episodes import split_episodes
 from controllers.mpc.forecast import METHODS, forecast
-from controllers.mpc.replay import current_load, measured_load, node_load, run
+from controllers.mpc.replay import current_load, node_load, run
 from controllers.sac import Config
 
 
@@ -34,14 +34,15 @@ if __name__ == "__main__":
 
     # 1. Forecast error on the training windows (24 h ahead, every hour).
     history = settings["history_days"] * 96
-    starts = [t for window in episodes for t in range(max(window["start_step"], history), window["end_step_exclusive"] - horizon, 4)]
+    starts = [(window["start_step"], t) for window in episodes
+              for t in range(window["start_step"] + 96, window["end_step_exclusive"] - horizon, 4)]
     print(f"Forecast MAE on {len(starts)} training starts (kW, mean load {load.mean():.1f} kW):")
     errors = {}
     for method in METHODS:
         for days in ((2, 4, 6) if method == "similar_days" else (None,)):
-            predicted = [forecast(load[t + 1 - history:t + 1], weekdays[t + 1:t + horizon], method, days=days or 4)
-                         for t in starts]
-            mae = np.mean([np.abs(p - load[t + 1:t + horizon]).mean() for p, t in zip(predicted, starts)])
+            predicted = [forecast(load[max(start, t + 1 - history):t + 1], weekdays[t + 1:t + horizon], method, days=days or 4)
+                         for start, t in starts]
+            mae = np.mean([np.abs(p - load[t + 1:t + horizon]).mean() for p, (_, t) in zip(predicted, starts)])
             errors[(method, days)] = mae
             print(f"  {method:13s} {days or '':>2}  {mae:6.2f}")
     settings["forecast"], settings["forecast_days"] = min(errors, key=errors.get)
@@ -49,7 +50,7 @@ if __name__ == "__main__":
 
     # 2. Terminal price on the training windows.
     costs = {price: total(episodes, load, prices, weekdays, bess, dt, settings | {"terminal_price": price},
-                   current=current, first=measured_load(case, bess)[0])
+                   current=current)
              for price in TERMINAL_PRICES}
     print("Training cost by terminal price:", {price: round(cost, 2) for price, cost in costs.items()})
     settings["terminal_price"] = min(costs, key=costs.get)

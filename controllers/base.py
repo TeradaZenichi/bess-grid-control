@@ -32,7 +32,7 @@ def _case(path):
     return load_case(path)
 
 
-CACHE_VERSION = "v2"  # causal forecasts and edge estimator (2026-12-15); earlier caches stay in cache/
+CACHE_VERSION = "v3"  # T4 meter and independent training windows
 
 
 def cache_folder(case_path):
@@ -41,7 +41,7 @@ def cache_folder(case_path):
 
 
 def node_scope(bess_bus, buses):
-    """Node cost at the BESS transformer meter: its busbar and the feeder nodes behind it, settled as one meter.
+    """Bus aggregate for the simulator. The collector settles the physical meter including feeder losses.
 
     Buses of a node share the prefix of the busbar (bus_004_lv, bus_004_f1n1, ...).
     """

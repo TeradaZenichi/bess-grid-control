@@ -6,6 +6,8 @@ Conferência · Projeto futuro · [Índice de publicações](README.md) · [Inte
 
 **Pergunta.** Em que condições a seleção de curvas locais reduz a sobretensão sem aumentar desnecessariamente o corte de geração, a corrente ou o desequilíbrio?
 
+**Interesse do produtor.** Para a mesma disponibilidade solar e os mesmos limites de exportação, medir quanto cada curva reduz a sobretensão e quantos kWh adicionais deixa de produzir. Separar o corte obrigatório do corte adicional que o produtor poderia negociar em J3.
+
 ## Contribuições propostas
 
 1. Parametrizar conjuntamente a injeção ou absorção de Q e a limitação de geração por tensão. Comparar prioridades de P e Q quando a capacidade do inversor satura.

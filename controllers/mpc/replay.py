@@ -1,20 +1,12 @@
-"""Replay the MPC on the node load series without a power flow.
-
-The node import is exactly the idle node load plus the BESS power, so the node cost of any
-BESS schedule follows from one idle run of the Torch environment (cached in results/<case>/cache/<version>/).
-When it decides, the MPC has the information of the SAC: the node load of the past intervals (meter
-data) and the meter measured at the start of the step. `current_load` turns them into an estimate of
-the load over the current step; the rest of the horizon is forecast from the past. `perfect` gives it
-the true load over the horizon (upper reference).
-"""
+"""Causal T4 forecasts and offline MPC replay. Only the perfect reference sees future demand."""
+from collections import deque
 import numpy as np
 import pandas as pd
 import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
-from ..base import cache_folder, node_scope
+from ..base import cache_folder
 from ..episodes import split_episodes
-from ..normalization import ObservationScaling
 from ..sac.train import terminal_settlement
 from .forecast import forecast
 from .node_cost import plan
@@ -26,11 +18,12 @@ LANES = 64
 def idle_run(case, record, controllers=None):
     """Run the idle battery over the whole series in LANES lanes. record(env, before, info) returns arrays of
     (lanes, ...) for one step (before: the observation at its start); each is stored at the step of its lane."""
-    env = MicrogridEnv(case, num_envs=LANES, device="cpu", dtype=torch.float64, controllers=controllers)
     steps = len(case.timestamps)
     length = -(-steps // LANES)
-    starts = np.minimum(np.arange(LANES) * length, steps - 1)
-    counts = np.minimum(length, steps - starts)
+    boundaries = [w["start_step"] for group in split_episodes(case) for w in group]
+    starts = np.unique([*range(0, steps, length), *boundaries])
+    counts = np.diff(np.r_[starts, steps])
+    env = MicrogridEnv(case, num_envs=len(starts), device="cpu", dtype=torch.float64, controllers=controllers)
     env.reset(start_step=starts.tolist(), episode_steps=counts.tolist())
     result = {}
     for k in range(length):
@@ -38,42 +31,35 @@ def idle_run(case, record, controllers=None):
         _, _, _, _, info = env.step(TensorAction(), full_info=True)
         lanes = np.flatnonzero(k < counts)
         for name, value in record(env, before, info).items():
-            result.setdefault(name, np.zeros((steps, *value.shape[1:])))[starts[lanes] + k] = value[lanes]
+            if name not in result:
+                result[name] = np.zeros((steps, *value.shape[1:]))
+            result[name][starts[lanes] + k] = value[lanes]
     return result
 
 
-def node_load(case, bess):
-    """Node import (kW) with the BESS idle, recovered from the node cost of each step."""
-    path = cache_folder(case.path) / f"node_meter_load_{bess['id']}.csv.gz"
+def meter_series(case, bess):
+    """T4 readings for offline calibration and the perfect reference only."""
+    from .grid import GridView
+    path = cache_folder(case.path) / f"t4_{bess['id']}.npz"
     if path.exists():
-        return pd.read_csv(path)["load_kw"].to_numpy()
-    scope = {bess["id"]: {"devices": {"bess": [bess["id"]]}}
-             | node_scope(bess["bus"], (item.rsplit(".", 1)[0] for item in case.network.nodes))}
-    reward = idle_run(case, lambda env, before, info: {"r": info["rewards"]["controllers"][bess["id"]].numpy()}, scope)["r"]
-    buy, sell = np.asarray(case.prices).T
-    load = -reward / case.dt_h / np.where(reward < 0, buy, sell)
+        return dict(np.load(path))
+    view = GridView(case, bess)
+    def record(env, before, info):
+        def power(branches):
+            return -branches.power_kva[:, view.meter, view.columns, 0].sum(1).numpy()
+        return {"pre": power(env.sim.diagnostics.terminals(before.voltage_pu)), "post": power(info["branches"])}
+    series = idle_run(case, record)
     path.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"timestamp": case.timestamps, "load_kw": load}).to_csv(path, index=False)
-    return load
+    np.savez(path, **series)
+    return series
+
+
+def node_load(case, bess):
+    return meter_series(case, bess)["post"]
 
 
 def measured_load(case, bess):
-    """Node import (kW) measured at the start of each step with the BESS idle, what the SAC observes: new
-    loads, devices (PV, EVs) still at their previous operating point (cached)."""
-    path = cache_folder(case.path) / f"node_meter_load_measured_{bess['id']}.csv.gz"
-    if path.exists():
-        return pd.read_csv(path)["load_kw"].to_numpy()
-    scaling, network = ObservationScaling.from_case(case, bess["bus"]), case.network
-    meter = next(index for index, item in enumerate(network.elements) if item.name.lower() == scaling.meter_element.lower())
-    element = network.elements[meter]
-    positions = range((scaling.meter_terminal - 1) * element.conductors, scaling.meter_terminal * element.conductors)
-    columns = [position for position in positions if element.nodes[position] >= 0
-               and network.nodes[element.nodes[position]].rsplit(".", 1)[1] in "123"]
-    load = idle_run(case, lambda env, before, info: {"load": -env.sim.diagnostics.terminals(before.voltage_pu)
-                                                     .power_kva[:, meter, columns, 0].sum(dim=1).numpy()})["load"]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"timestamp": case.timestamps, "load_kw": load}).to_csv(path, index=False)
-    return load
+    return meter_series(case, bess)["pre"]
 
 
 def past(values, t, length, first):
@@ -84,7 +70,7 @@ def past(values, t, length, first):
 
 def lagged(values, lag, first):
     """values delayed by `lag` steps without wrap-around; the steps before the series take `first`."""
-    return np.concatenate((np.full(lag, first), values[:-lag]))
+    return np.concatenate((np.full(min(lag, len(values)), first), values[:-lag]))
 
 
 def load_features(load, measured, calendar, day):
@@ -94,51 +80,84 @@ def load_features(load, measured, calendar, day):
                             *(lagged(load, lag, measured[0]) for lag in (1, 2, 4, day)), calendar, np.ones(len(load))))
 
 
+def fit_load(load, measured, calendar, windows, day):
+    """Fit on complete lag sets inside training windows only."""
+    train = np.concatenate([np.arange(w["start_step"] + day, w["end_step_exclusive"]) for w in windows])
+    x = load_features(load, measured, calendar, day)
+    return np.linalg.lstsq(x[train], load[train], rcond=None)[0]
+
+
 def current_load(case, bess, timezone_name):
-    """Estimate of the node load over each step from what is known when deciding (kW): `load_features`, least
-    squares on the training windows without the first day of the series (lags not yet available)."""
-    from ..sac.observation import calendar_features  # late import: sac imports this module
+    """Offline replay only. Reset lags at every split."""
+    from ..sac.observation import calendar_features
     load, measured, day = node_load(case, bess), measured_load(case, bess), round(24 / case.dt_h)
-    x = load_features(load, measured, calendar_features(case.timestamps, timezone_name), day)
-    train = np.concatenate([np.arange(w["start_step"], w["end_step_exclusive"]) for w in split_episodes(case)[0]])
-    train = train[train >= day]
-    return x @ np.linalg.lstsq(x[train], load[train], rcond=None)[0]
+    calendar = calendar_features(case.timestamps, timezone_name)
+    train, validation = split_episodes(case)
+    beta = fit_load(load, measured, calendar, train, day)
+    bounds = sorted([w["start_step"] for w in train + validation] + [max(w["end_step_exclusive"] for w in train + validation), len(load)])
+    return np.concatenate([load_features(load[a:b], measured[a:b], calendar[a:b], day) @ beta
+                           for a, b in zip(bounds, bounds[1:]) if b > a])
 
 
-def node_forecast(case, bess, settings, timezone_name):
-    """MPC forecast of the node load for the next 24 h at every step, from the past intervals only, as hourly
-    means (kW, cached)."""
-    path = cache_folder(case.path) / f"node_forecast_past_{settings['forecast']}_{settings['forecast_days']}.npy"
-    if path.exists():
-        return np.load(path)
-    load, first, day = node_load(case, bess), measured_load(case, bess)[0], round(24 / case.dt_h)
-    weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(timezone_name).day_of_week.to_numpy()
-    history, result = settings["history_days"] * day, np.zeros((len(load), 24))
-    for t in range(len(load)):
-        future = weekdays[np.minimum(np.arange(t, t + day), len(load) - 1)]  # this step and the next day minus one
-        values = forecast(past(load, t, history, first), future, settings["forecast"], day=day,
-                          days=settings["forecast_days"])
-        result[t] = values.reshape(24, -1).mean(axis=1)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    np.save(path, result)
-    return result
+class MeterForecast:
+    """One history per trajectory. Only record completed intervals."""
+
+    def __init__(self, case, bess, settings, count):
+        from ..sac.observation import calendar_features
+        self.settings, self.day = settings, round(24 / case.dt_h)
+        zone = settings["observation_timezone"]
+        self.calendar = calendar_features(case.timestamps, zone)
+        self.weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(zone).day_of_week.to_numpy()
+        series = meter_series(case, bess)
+        self.beta = fit_load(series["post"], series["pre"], self.calendar, split_episodes(case)[0], self.day)
+        self.history = [deque(maxlen=settings["history_days"] * self.day) for _ in range(count)]
+        self.previous, self.first = np.zeros(count), np.zeros(count)
+
+    def predict(self, lanes, index, measured, clear=False):
+        """Today's pre-action meter minus the previous executed battery power, in kW."""
+        result = []
+        for i, t, value in zip(lanes, index, measured):
+            history = self.history[i]
+            if clear:
+                history.clear()
+            if not history:
+                self.first[i] = self.previous[i] = value
+            lag = [history[-k] if len(history) >= k else self.first[i] for k in (1, 2, 4, self.day)]
+            current = np.array([value, self.previous[i], *lag, *self.calendar[t], 1.]) @ self.beta
+            self.previous[i] = value
+            days = self.weekdays[np.minimum(np.arange(t, t + self.day), len(self.weekdays) - 1)]
+            values = forecast(np.asarray(history) if history else np.array([value]), days,
+                              self.settings["forecast"], day=self.day, days=self.settings["forecast_days"])
+            values[0] = current
+            result.append(values)
+        return np.asarray(result)
+
+    def record(self, lanes, meter, executed):
+        for i, power in zip(lanes, meter - executed):
+            self.history[i].append(power)
+
+
+def meter_reward(power, rates, dt):
+    """Negative cost of the net three-phase import at T4."""
+    return -power * torch.where(power > 0, rates[:, 0], rates[:, 1]) * dt
 
 
 def run(load, prices, weekdays, start, steps, bess, dt, settings, *, current=None, first=None, perfect=False, idle=False):
     """Replay the MPC on one window; return node cost, degradation cost and terminal SoC settlement.
 
     current: estimate of the load over each step (`current_load`); without it the current step is forecast
-    from the past like the rest of the horizon. first: the meter measured before the first step of the series
-    (`measured_load(...)[0]`), the only history at t = 0.
+    from the past. First is the pre-action reading at the window start.
     """
     day, horizon = round(24 / dt), settings["horizon_hours"] * round(24 / dt) // 24
+    if first is None:
+        first = current[start] if current is not None else 0.0
     energy, cost, wear = bess["soc_init_frac"] * bess["e_cap_kwh"], 0.0, settings["degradation"]
     for t in range(start, start + steps):
         window = slice(t, min(t + horizon, len(load)))
         if perfect:
             loads = load[window]
         else:
-            history = past(load, t, settings["history_days"] * day, first)
+            history = past(load[start:], t - start, settings["history_days"] * day, first)
             loads = forecast(history, weekdays[t:window.stop], settings["forecast"], day=day, days=settings["forecast_days"])
             if current is not None:
                 loads[0] = current[t]
