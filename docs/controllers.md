@@ -8,8 +8,9 @@ both. Run commands from the repository root. Results of finished experiments are
 
 ```text
 controllers/
-    base.py             # BaseController, Config, case_folder, wear_terms
-    config.json         # shared settings (controller_type, case_path, reward_term, degradation, ...)
+    base.py             # BaseController, Config, case_folder, node_scope
+    config.json         # shared settings (controller_type, case_path, reward_term, degradation, objectives, ...)
+    objectives.py       # Objectives: terms, weights and limits of each objective (Torch scopes, MPC limits)
     episodes.py         # training blocks and validation weeks of the case
     normalization.py    # fixed observation scales
     mpc/
@@ -17,7 +18,7 @@ controllers/
         forecast.py     # node load forecasts (similar_days, ...)
         replay.py       # idle_run, node load caches, MPC replayed on the idle node load
         grid.py         # grid MPC: per-phase LP with linearized voltage, VUF and loading
-        config.json     # horizon, forecast, history, terminal_price, grid (weights, ...)
+        config.json     # horizon, forecast, history, terminal_price, grid (sensitivities)
     rules.py            # local rules: volt-var/volt-watt, phase balance, peak shaving
     sac/
         train.py        # SACTrainer: generic SAC with the objective hooks
@@ -57,7 +58,7 @@ The objective of every controller is the node energy cost plus the battery wear:
 
 - Node bill: import at the buy price, export at the sell price, at the BESS transformer
   meter: the busbar and the feeder nodes behind it settled as one meter
-  (`controllers.base.node_scope`, `node_cost` with `aggregate`).
+  (`controllers.base.node_scope`; Torch `node_cost` with `meter` and `terminal`, LV side of T4, cable losses included).
 - Cycle wear: `cycle_cost` per kWh discharged from the cells (0.025), charged as half
   of it per kWh of cell throughput (charge + discharge).
 - Calendar wear: `calendar_cost` per kWh of capacity and hour, per unit of SoC above
@@ -65,7 +66,7 @@ The objective of every controller is the node energy cost plus the battery wear:
 
 Both wear terms are linear: the MPC LP and its replay stay exact. In the Torch
 environment they are the reward terms `throughput` and `soc_reserve`
-(`controllers.base.wear_terms`). Sources and calibration in
+(`controllers.objectives.Objectives.wear`). Sources and calibration in
 [5bus_v3/SOURCES.md](../data/switzerland/5bus_v3/SOURCES.md).
 
 ## MPC
@@ -127,7 +128,10 @@ configuration.
   the economic MPC in closed loop (`NodeCostMPC`, the same forecasts as `EconomicMPC`). With
   `evaluation.replay` set to a `tools.compare_grid` name, it records that controller's per-phase commands
   in Torch and applies them open loop in OpenDSS (learned policies are checked this way). Reports the
-  node bill, voltages, VUF and loading. The [J1 validation protocol](papers/j1-validacao.md)
+  T4 bill and the voltage, VUF and T4 overload excesses at the BESS node, per step and per year, from the raw
+  OpenDSS measurements with the numpy penalties of `controllers.objectives` (the definitions of the Torch terms;
+  on one day of 2023 the two simulators agree within 1e-4 relative), plus network-wide voltages, VUF and
+  loading. The [J1 validation protocol](papers/j1-validacao.md)
   specifies the matched T4 metrics and the scope of the open-loop comparison.
 
 ## Interface

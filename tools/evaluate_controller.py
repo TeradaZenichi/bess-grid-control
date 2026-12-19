@@ -1,5 +1,9 @@
 """OpenDSS cross-check by local calendar year: the economic MPC in closed loop, or (evaluation.replay) the per-phase
-commands any tools.compare_grid controller gave in the Torch environment, applied open loop."""
+commands any tools.compare_grid controller gave in the Torch environment, applied open loop.
+
+Per step and BESS (node_costs.csv.gz) and per year (metrics): the T4 meter bill and the voltage, VUF and T4
+overload excesses at the BESS node, computed from the raw OpenDSS measurements with the numpy penalties of
+controllers.objectives (the same definitions as the Torch terms of tools.compare_grid)."""
 import csv
 from datetime import datetime, timezone
 import gzip
@@ -15,6 +19,7 @@ import pandas as pd
 from controllers.base import Config, node_scope, shared_case
 from controllers.mpc.node_cost import NodeCostMPC, meter_kw
 from controllers.normalization import ObservationScaling
+from controllers.objectives import Objectives
 from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, PhaseAction, Reward
 from opendss_environment.results_scripts.summary import save_summary
 
@@ -62,6 +67,23 @@ def torch_commands(name, config, start, steps):
     return commands
 
 
+EXCESSES = ("voltage_excess_pu_h", "vuf_excess_pct_h", "overload_frac_h")  # as tools.compare_grid
+
+
+def node_metrics(objectives, info, meter):
+    """T4 bill and grid excesses of one BESS node over one OpenDSS step (meter: T4 import in kW)."""
+    voltages, angles, prices = info["bus_voltages_pu"], info["bus_angles_deg"], info["observation_before"]["grid"]
+    v = np.array([[voltages[bus][p] for p in "abc"] for bus in objectives.buses])
+    phasors = v * np.exp(1j * np.deg2rad([[angles[bus][p] for p in "abc"] for bus in objectives.buses]))
+    element, terminal = objectives.meter
+    loading = [row["loading_pct"] / 100 for row in info["branch_measurements"]
+               if row["element"].lower() == element.lower() and row["terminal"] == terminal]
+    return {"cost": float(objectives.bill(meter, prices["buy_price_per_kwh"], prices["sell_price_per_kwh"])),
+            "voltage_excess_pu_h": float(objectives.voltage_excess(v.ravel())),
+            "vuf_excess_pct_h": float(objectives.vuf_excess(phasors)),
+            "overload_frac_h": float(objectives.overload_excess(loading))}
+
+
 def run_year(config, group, year, start, steps, expected_steps, folder, *, replay=None):
     started = perf_counter()
     folder.mkdir(parents=True)
@@ -79,6 +101,8 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, repla
         env.reward_function = Reward(controllers={policy.id: {"devices": {"bess": [policy.id]}}
                                                   | node_scope(policy.bus, env.current_bus_voltages_pu)
                                                   for policy in policies})
+        case, devices = shared_case(config.case_path), {device["id"]: device for device in env.data["devices"]["bess"]}
+        objectives = {policy.id: Objectives(config, case, devices[policy.id]) for policy in policies}
         node_costs = []
         with gzip.open(folder / "branches.csv.gz", "wt", encoding="utf-8", newline="", compresslevel=1) as stream:
             writer = None
@@ -95,10 +119,11 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, repla
                     writer.writeheader()
                 writer.writerows({"timestamp": info["timestamp"], **flow} for flow in flows)
                 costs = {"timestamp": info["timestamp"]}
-                prices = info["observation_before"]["grid"]
                 for policy in policies:
                     meter = meter_kw(flows, policy.scaling)
-                    costs[policy.id] = meter * prices["buy_price_per_kwh" if meter > 0 else "sell_price_per_kwh"] * env.dt
+                    node = node_metrics(objectives[policy.id], info, meter)
+                    costs[policy.id] = node.pop("cost")
+                    costs |= {f"{policy.id}_{name}": value for name, value in node.items()}
                     if not replay:
                         executed = sum(info["executed_action"]["bess"][policy.id]["p_net_pu"].values())
                         policy.demand.record([0], np.array([meter]), executed * policy.scaling.s_base_kva)
@@ -129,6 +154,7 @@ def run_year(config, group, year, start, steps, expected_steps, folder, *, repla
             "voltage_violation_hours": sum(row["voltage_violations"] > 0 for row in diagnostics) * env.dt,
             "branch_overload_hours": sum(row["branch_overloads"] > 0 for row in diagnostics) * env.dt,
             **{f"node_cost_{policy.id}": float(costs[policy.id].sum()) for policy in policies},
+            **{f"{name}_{policy.id}": float(costs[f"{policy.id}_{name}"].sum()) for policy in policies for name in EXCESSES},
             **{f"final_soc_{device.id}": device.soc for device in env.bess_list},
             "elapsed_seconds": perf_counter() - started,
         }

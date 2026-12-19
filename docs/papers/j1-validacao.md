@@ -33,7 +33,7 @@ Se a divergência for comparável ao ganho atribuído ao SAC ou mudar uma conclu
 
 ## Métricas que precisam ser alinhadas
 
-O [compare_grid](../../tools/compare_grid.py) calcula excessos acumulados no nó T4. O [evaluate_controller](../../tools/evaluate_controller.py) resume, entre outros indicadores, VUF máximo e horas de violação da rede. Os relatórios atuais ainda precisam de uma comparação pareada com os mesmos pontos e períodos.
+O [compare_grid](../../tools/compare_grid.py) (termos do Torch) e o [evaluate_controller](../../tools/evaluate_controller.py) (penalidades numpy sobre as medições brutas do OpenDSS) usam as mesmas definições de [controllers/objectives.py](../../controllers/objectives.py): conta no medidor de T4, excessos de tensão e VUF nas barras do nó e sobrecarga de T4 somada nas fases, por passo e por ano. Em 26/01/2023, com os mesmos comandos (ociosa, MPC, balanceamento), os dois simuladores diferiram em cerca de 2e-8 no custo e até 6e-5 nos excessos, em termos relativos. Falta a comparação do ano completo.
 
 - **Tensão.** Em T4, incluir a barra de baixa tensão e os alimentadores associados. Somar, por ponto de fase e passo, a distância fora de 0,95–1,05 pu multiplicada por 0,25 h. Reportar pu·h e a média por passo usada pelo CMDP.
 - **VUF.** Nas mesmas barras trifásicas, calcular a razão entre os módulos das sequências negativa e positiva em %. Somar o excesso acima de 2% por barra e passo multiplicado por 0,25 h. Reportar %·h, tempo em violação e pior valor.

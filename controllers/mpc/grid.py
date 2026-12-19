@@ -21,9 +21,10 @@ from scipy.sparse import coo_matrix
 from ..base import Config, cache_folder, node_scope
 from ..episodes import split_episodes
 from ..normalization import ObservationScaling
+from ..objectives import Objectives
 from ..sac.observation import calendar_features
 from .forecast import forecast
-from .node_cost import PowerLimits, plan as node_plan
+from .node_cost import PowerLimits, solve
 from .replay import idle_run, node_load, past
 
 
@@ -218,6 +219,7 @@ def plan(idle, buy, sell, energy, bess, dt, settings, model, weights, limits, ca
 
     idle: forecasts over the horizon (load (n,), magnitude (n, N), negative (n, B, 2), current (n, 3, 2)).
     weights: CHF per pu.h of voltage excess, per %.h of VUF above vuf_max_pct and per unit.h of meter overload.
+    limits: Objectives.limits() (voltage band and vuf_max_pct); the meter loading limit is its rating.
     """
     n, wear = len(idle["load"]), settings["degradation"]
     key = (n, tuple(sorted(weights.items())))
@@ -240,7 +242,7 @@ def plan(idle, buy, sell, energy, bess, dt, settings, model, weights, limits, ca
     if "over" in lay.width:
         cost[lay.start["under"]:lay.start["over"] + n * lay.width["over"]] = weights["voltage"] * dt
         b_ub.append(np.stack((limits["v_max_pu"] - idle["magnitude"], idle["magnitude"] - limits["v_min_pu"]), axis=-1).reshape(n, -1))
-    for name, excess, weight, limit in (("negative", "vuf_excess", "unbalance", settings["grid"]["vuf_max_pct"]),
+    for name, excess, weight, limit in (("negative", "vuf_excess", "unbalance", limits["vuf_max_pct"]),
                                         ("current", "overload", "overload", 1.0)):
         if excess in lay.width:
             cost[lay.start[excess]:lay.start[excess] + n * lay.width[excess]] = weights[weight] * dt
@@ -259,7 +261,8 @@ class _MPC:
 
     def __init__(self, case, bess, weights, *, perfect=False, settings=None):
         self.case, self.bess, self.weights, self.perfect = case, deepcopy(bess), weights, perfect
-        self.settings = vars(Config.controller("mpc", settings))
+        config = Config.controller("mpc", settings)
+        self.settings = vars(config)
         self.idle = {"load": node_load(case, bess)} if perfect else {}
         self.first = {}
         if weights:
@@ -269,7 +272,7 @@ class _MPC:
             self.measured = idle_signals(case, bess, self.view, measured=True)
         self.prices = np.asarray(case.prices)
         self.weekdays = pd.DatetimeIndex(case.timestamps).tz_convert(self.settings["observation_timezone"]).day_of_week.to_numpy()
-        self.limits = case.config["voltage_limits"]
+        self.limits = Objectives(config, case, self.bess).limits()
 
     known = ()  # signals whose value over the current step the controller already has (EdgeMPC: its estimates)
 
@@ -304,17 +307,25 @@ class _MPC:
 
 
 class EconomicMPC(PowerLimits, _MPC):
-    """The node-cost MPC (node_cost.plan), balanced over the phases."""
+    """The node-cost MPC (node_cost.solve), balanced over the phases."""
+
+    def problem(self, t, soc, load):
+        """Arguments of node_cost.solve at step t, without limits, and the horizon timestamps."""
+        idle = self.forecasts(int(t), load)
+        window = slice(int(t), int(t) + len(idle["load"]))
+        return dict(load=idle["load"], buy=self.prices[window, 0], sell=self.prices[window, 1],
+                    energy=soc * self.bess["e_cap_kwh"], bess=self.bess, dt=self.case.dt_h,
+                    terminal_price=self.settings["terminal_price"], wear=self.settings["degradation"]), \
+            self.case.timestamps[window]
 
     def act(self, index, soc, loads):
+        """First step of the plan; if the commitments cannot be met, the plan with the other windows only."""
         result = []
         for t, value, load in zip(index, soc, loads):
-            idle = self.forecasts(int(t), load)
-            window = slice(int(t), int(t) + len(idle["load"]))
-            power = node_plan(idle["load"], self.prices[window, 0], self.prices[window, 1], value * self.bess["e_cap_kwh"],
-                              self.bess, self.case.dt_h, self.settings["terminal_price"], self.settings["degradation"],
-                              self.horizon_limits(self.case.timestamps[window]))[0]
-            result.append([[power / 3, 0.0]] * 3)
+            problem, times = self.problem(t, value, load)
+            solution = solve(**problem, limits=self.horizon_limits(times)) or \
+                solve(**problem, limits=self.horizon_limits(times, firm=False))
+            result.append([[solution["power"][0] / 3, 0.0]] * 3)
         return np.array(result)
 
 

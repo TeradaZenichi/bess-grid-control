@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BESS = {"s_max_kva": 50.0, "p_charge_max_kw": 40.0, "p_discharge_max_kw": 40.0, "e_cap_kwh": 100.0,
         "eta_charge": 0.95, "eta_discharge": 0.95, "soc_min_frac": 0.1, "soc_max_frac": 1.0, "q_loss_rated_kw": 0.5}
 SETTINGS = {"degradation": {"cycle_cost": 0.025, "calendar_cost": 0.00089, "calendar_soc": 0.5},
-            "terminal_price": 0.17, "grid": {"vuf_max_pct": 2.0}}
-LIMITS = {"v_min_pu": 0.95, "v_max_pu": 1.05}
+            "terminal_price": 0.17}
+LIMITS = {"v_min_pu": 0.95, "v_max_pu": 1.05, "vuf_max_pct": 2.0}
 
 
 class RulesTest(unittest.TestCase):

@@ -46,6 +46,19 @@ class ControllerMessagesTest(unittest.TestCase):
         policy.set_limits(None)
         np.testing.assert_allclose(solve(.01), [40] * 4)
 
+    def test_firm_window(self):
+        """A commitment may exclude zero; when it conflicts with a C window, C wins."""
+        mpc = NodeCostMPC(BESS).mpc
+        start = mpc.case.timestamps[0]
+        power = lambda: mpc.act([0], [.5], np.zeros((1, 96)))[0, :, 0].sum()
+        self.assertEqual(mpc.set_limits(dict(start=start, steps=1, p_min_kw=10, p_max_kw=12, id="d"))["status"],
+                         "invalid")
+        self.assertEqual(mpc.set_limits(dict(start=start, steps=1, p_min_kw=10, p_max_kw=12, id="d"), firm=True)
+                         ["status"], "applied")
+        self.assertTrue(10 - 1e-6 <= power() <= 12 + 1e-6)
+        mpc.set_limits(dict(start=start, steps=1, p_min_kw=-5, p_max_kw=5, id="c"))
+        self.assertTrue(-5 - 1e-6 <= power() <= 5 + 1e-6)
+
     def test_report_uses_executed_phases(self):
         policy = NodeCostMPC(BESS)
         for env in (MicrogridEnv(EnvironmentConfig(CASE, 2)), NamedEnvironment(TorchEnv(CASE))):

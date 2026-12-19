@@ -5,9 +5,7 @@
   "history_days": 28,
   "terminal_price": 0.17,
   "grid": {
-    "vuf_max_pct": 2.0,
     "sensitivity_kw": 5.0,
-    "sensitivity_samples": 96,
-    "weights": {"voltage": 1000.0, "unbalance": 100.0, "overload": 1000.0}
+    "sensitivity_samples": 96
   }
 }

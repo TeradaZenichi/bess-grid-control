@@ -144,12 +144,7 @@ class TorchCollector:
         executed = info["executed_bess"].active_kw[:, self.target].sum(1)
         self.demand.record(ids, meter[lanes].cpu().numpy(), executed[lanes].cpu().numpy())
         rewards = info["rewards"]["controllers"][self.config.bess_id]
-        self.terms = info["rewards"]["terms"][self.config.bess_id]  # raw value of each reward term
-        if "node_cost" in self.terms:
-            from ..mpc.replay import meter_reward
-            cost = meter_reward(meter, before.rates, env.dt)
-            rewards = rewards + cost - self.terms["node_cost"]
-            self.terms["node_cost"] = cost
+        self.terms = info["rewards"]["terms"][self.config.bess_id]  # raw value of each term (node_cost at the T4 meter)
         if self.trainer:
             rewards = self.trainer.reward(self, rewards, before, observation, terminated)
         elif self.validation_reward:

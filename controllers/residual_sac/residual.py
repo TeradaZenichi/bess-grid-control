@@ -1,7 +1,6 @@
 """Residual SAC trainer for the node unbalance, on top of the economic MPC run live (ResidualCollector)."""
 import torch
 
-from ..base import Config as ControllerConfig
 from ..mpc.grid import EconomicMPC
 from ..sac.train import SACTrainer, terminal_settlement
 from .collector import FEATURE_NAMES, ResidualCollector
@@ -26,13 +25,10 @@ class ResidualSAC(SACTrainer):
         self.energy_price = float(self.case.prices[steps, 0].mean())
         return sizes
 
-    def scopes(self):
-        grid = ControllerConfig.controller("mpc").grid
-        scopes = super().scopes()
-        scope = scopes[self.config.bess_id]
-        scope["weights"] |= {"unbalance": grid["weights"]["unbalance"] * self.case.dt_h}
-        scope["parameters"] |= {"unbalance": {"maximum_pct": grid["vuf_max_pct"]}}
-        return scopes
+    def objective(self):
+        terms = self.objectives.unbalance()
+        del terms["node_cost"]  # the MPC sets the net power; the extra losses are priced by loss_cost
+        return terms
 
     def reward(self, collector, rewards, before, after, ended):
         return (rewards - self.loss_cost(collector, before, after)) * self.REWARD_SCALE

@@ -54,6 +54,10 @@ class ControllerEvaluationTest(unittest.TestCase):
                 power = -meter.groupby("timestamp", sort=False).p_flow_pu.sum().to_numpy() * mpc.scaling.s_base_kva
                 rates = mpc.mpc.prices[mpc.steps[pd.to_datetime(nodes.timestamp, utc=True)].to_numpy()]
                 np.testing.assert_allclose(nodes.b1, power * np.where(power > 0, *rates.T) * 0.25)
+                loading = meter.loading_pct.to_numpy().reshape(-1, 3) / 100
+                np.testing.assert_allclose(nodes.b1_overload_frac_h, (loading - 1).clip(0).sum(1) * 0.25)
+                for name in ("voltage_excess_pu_h", "vuf_excess_pct_h", "overload_frac_h"):
+                    self.assertAlmostEqual(nodes[f"b1_{name}"].sum(), metadata["metrics"][f"{name}_b1"])
                 self.assertEqual(branches.timestamp.nunique(), 4)
                 self.assertIn("bess_b1_soc_frac", devices.columns)
                 self.assertIn("bess_b1_a_p_net_kw", devices.columns)

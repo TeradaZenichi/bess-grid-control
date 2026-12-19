@@ -17,6 +17,9 @@ class NodeCostSAC(SACTrainer):
         self.energy_value = float(prices[steps].mean()) * self.bess["e_cap_kwh"]
         return sizes
 
+    def objective(self):
+        return self.objectives.economic()
+
     def initial_soc(self, lanes):
         low, high = self.bess["soc_min_frac"], self.bess["soc_max_frac"]
         return {lane: low + float(torch.rand(())) * (high - low) for lane in lanes}

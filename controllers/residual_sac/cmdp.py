@@ -11,7 +11,6 @@ from math import atan, pi
 
 import torch
 
-from ..base import Config as ControllerConfig
 from .residual import ResidualSAC
 
 
@@ -24,15 +23,11 @@ def case_budget(budget, case_name):
 
 
 class FixedResidualSAC(ResidualSAC):
-    """Fixed voltage penalty from the grid MPC."""
+    """Fixed voltage penalty with the weight of controllers.objectives."""
 
-    def scopes(self):
-        scopes = super().scopes()
-        scope, limits = scopes[self.config.bess_id], self.case.config["voltage_limits"]
-        self.weight = ControllerConfig.controller("mpc").grid["weights"]["voltage"]
-        scope["weights"]["voltage"] = self.weight * self.case.dt_h
-        scope["parameters"]["voltage"] = {"v_min": limits["v_min_pu"], "v_max": limits["v_max_pu"]}
-        return scopes
+    def objective(self):
+        self.weight = self.objectives.weights["voltage"]  # CHF per pu.h
+        return super().objective() | {"voltage": self.weight}
 
 
 def feasible_score(cost, gap):

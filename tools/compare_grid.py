@@ -2,9 +2,9 @@
 
 Windows: training blocks (WINDOWS = "train"), held-out weeks (WINDOWS = "validation") or the
 continuous test year (WINDOWS = "test"), each starting at the initial SoC and closed with the
-terminal SoC settlement. Metrics at the BESS node (busbar and the feeders behind the transformer):
-cost (node energy + degradation + settlement), voltage outside the case limits, VUF above
-vuf_max_pct, transformer meter loading above its rating, and the share of time the BESS phases
+terminal SoC settlement. Metrics at the BESS node, the Torch terms of controllers.objectives: cost (T4 meter
+bill + degradation + settlement), voltage outside the case limits, VUF above vuf_max_pct, T4 LV loading above its
+rating (summed over the phases), and the share of time the BESS phases
 differ by more than PHASE_SPREAD_KVA. Dispatch: net power of the base controller (the economic MPC of a
 residual SAC, else the request), requested and executed, per phase and in total (`dispatch_step`).
 Results: results/<case>/grid/comparisons/<timestamp>_<windows>/windows.csv and summary.csv.
@@ -19,11 +19,12 @@ import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
 from controllers import rules
-from controllers.base import Config, case_folder, node_scope, shared_case, wear_terms
+from controllers.base import Config, case_folder, shared_case
 from controllers.episodes import split_episodes
 from controllers.mpc.grid import EconomicMPC, EdgeMPC, GridView
-from controllers.mpc.replay import MeterForecast, meter_reward
+from controllers.mpc.replay import MeterForecast
 from controllers.normalization import ObservationScaling
+from controllers.objectives import Objectives
 from controllers.residual_sac import trainer as residual_trainer
 from controllers.sac import trainer
 from controllers.sac.torch_collection import stack_states
@@ -87,7 +88,7 @@ def policy(name, case, bess, scaling):
         controller = EconomicMPC(case, bess, {}, perfect=name == "mpc_perfect")
         return lambda m: controller.act(m["index"], m["soc"], m["forecast"])
     objective = name.removeprefix("edge_")
-    weights = Config.controller("mpc").grid["weights"]
+    weights = Objectives(Config.controller("mpc"), case, bess).weights
     controller = EdgeMPC(case, bess, weights if objective == "all" else {objective: weights[objective]})
     def act(m):
         edge = controller.view.signals(m["obs"].voltage_pu, m["obs"].branches, local=True)
@@ -151,17 +152,14 @@ def evaluate(name, case, config, bess, selected, commands=None):
     """Closed-loop run of one controller on all windows (one lane each); one row of metrics per window.
     commands: a list that receives the (lanes, 3, 2) command of each step (tools.evaluate_controller replays it)."""
     view, scaling = GridView(case, bess), ObservationScaling.from_case(case, bess["bus"])
-    weights, parameters = wear_terms(config.degradation, bess, case.dt_h)
-    node = node_scope(bess["bus"], (item.rsplit(".", 1)[0] for item in case.network.nodes))
-    scope = {config.bess_id: {"devices": {"bess": [config.bess_id]}, "buses": node["buses"],
-                              "weights": {"node_cost": 1.0} | weights, "parameters": node["parameters"] | parameters}}
+    objectives = Objectives(config, case, bess)
+    report = dict.fromkeys(("voltage", "unbalance", "branch_overload"), 1.0)  # raw excesses of the grid terms
+    scope = {config.bess_id: objectives.scope(objectives.economic()), "report": objectives.scope(report)}
     env = MicrogridEnv(case, num_envs=len(selected), device="cpu", dtype=torch.float64, controllers=scope)
     env.select_observation_branches([view.meter])
     demand = MeterForecast(case, bess, vars(config), len(selected))
-    diagnostics = env.sim.diagnostics
-    vuf_buses = [diagnostics.three_phase_buses.index(bus) for bus in node["buses"] if bus in diagnostics.three_phase_buses]
     bess_nodes = [case.network.nodes.index(f"{bess['bus']}.{phase}") for phase in (1, 2, 3)]
-    act, dt, limit = policy(name, case, bess, scaling), case.dt_h, config.grid["vuf_max_pct"]
+    act, dt = policy(name, case, bess, scaling), case.dt_h
     obs, _ = env.reset(start_step=[w["start_step"] for w in selected], episode_steps=[w["episode_steps"] for w in selected])
     sums, peaks, soc = np.zeros((len(selected), 8)), np.zeros((len(selected), 2)), np.zeros(len(selected))
     dispatch, dispatch_max = {}, np.zeros((len(selected), 2))  # sums of dispatch_step; max deviation, construction
@@ -182,14 +180,12 @@ def evaluate(name, case, config, bess, selected, commands=None):
         bess_action = env.zero_bess.clone()
         bess_action[:, view.target] = torch.as_tensor(command, dtype=env.dtype) / env.base_kva
         active = obs.active.numpy()[:, None]
-        rates = obs.rates
         obs, _, _, _, info = env.step(TensorAction(bess=bess_action), full_info=True)
         d, executed = info["diagnostics"], info["executed_bess"]
         power = -info["branches"].power_kva[:, view.meter, view.columns, 0].sum(1)
         demand.record(range(len(selected)), power.numpy(), executed.active_kw[:, view.target].sum(1).numpy())
-        reward = info["rewards"]
-        cost = reward["terms"][config.bess_id]["node_cost"] - reward["controllers"][config.bess_id]
-        cost -= meter_reward(power, rates, dt)
+        cost = -info["rewards"]["controllers"][config.bess_id].numpy()  # T4 meter bill + wear
+        voltage, vuf, overload = (-info["rewards"]["terms"]["report"][term].numpy() * dt for term in report)
         step = dispatch_step(base, command, executed.active_kw[:, view.target].numpy(),
                              executed.reactive_kvar[:, view.target].numpy(),
                              executed.inverter_loss_kw[:, view.target].numpy(), transfer_loss, dt)
@@ -197,14 +193,11 @@ def evaluate(name, case, config, bess, selected, commands=None):
             dispatch[key] = dispatch.get(key, 0) + np.where(active[:, 0], value, 0)
         dispatch_max = np.where(active, np.maximum(dispatch_max, np.column_stack((step["deviation_kw"], step["construction_kw"]))),
                                 dispatch_max)
-        voltage = d["voltage_excess_pu"][:, view.nodes].numpy()
-        vuf = d["vuf_pct"][:, vuf_buses].numpy()
         loading = d["branch_loading_frac"][:, view.meter, view.columns].numpy().max(axis=1)
         phases = np.hypot(executed.active_kw[:, view.target].numpy(), executed.reactive_kvar[:, view.target].numpy())
         spread = phases.max(axis=1) - phases.min(axis=1)  # apparent power difference between BESS phases (kVA)
-        step = np.column_stack((cost.numpy(), voltage.sum(axis=1) * dt,
-                                voltage.max(axis=1) > 0, (vuf - limit).clip(0).sum(axis=1) * dt, vuf.max(axis=1) > limit,
-                                (loading - 1).clip(0) * dt, (loading > 1) * dt, spread > PHASE_SPREAD_KVA))
+        step = np.column_stack((cost, voltage, voltage > 0, vuf, vuf > 0, overload, (overload > 0) * dt,
+                                spread > PHASE_SPREAD_KVA))
         sums += np.where(active, step, 0)
         peaks = np.where(active, np.maximum(peaks, np.column_stack((loading, spread))), peaks)
         soc = np.where(active[:, 0], obs.bess_soc[:, view.target].numpy(), soc)
@@ -252,7 +245,7 @@ def main(names=CONTROLLERS):
     output = root / "grid" / "comparisons" / f"{stamp}_{WINDOWS}_{'_'.join(names).replace('/', '-') if len(names) < 3 else 'all'}"
     output.mkdir(parents=True)
     frame.to_csv(output / "windows.csv", index=False)
-    w = config.grid["weights"]
+    w = Objectives(config, case, bess).weights
     summary["combined_cost"] = (summary.cost + w["voltage"] * summary.voltage_excess_pu_h
                                 + w["unbalance"] * summary.vuf_excess_pct_h + w["overload"] * summary.overload_frac_h)
     summary.to_csv(output / "summary.csv")

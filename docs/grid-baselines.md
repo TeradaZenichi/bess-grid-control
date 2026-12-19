@@ -160,7 +160,7 @@ available matching days and falls back to persistence when none are available.
 `_perfect` variants use the true signals (upper reference). Versions before 2026-12-07 took the
 true value of the current step, a 15-minute peek; their results are not comparable.
 
-**Weights** (`grid.weights` in `controllers/mpc/config.json`): $\lambda_V = 1000$ CHF per
+**Weights** (`objectives.weights` in `controllers/config.json`): $\lambda_V = 1000$ CHF per
 pu·h, $\lambda_U = 100$ CHF per %·h, $\lambda_I = 1000$ CHF per unit·h. They are large
 against the economic margin (about 1 CHF per day), so the grid term dominates and the cost
 is secondary, an approximation of the constrained specialists of the research plan

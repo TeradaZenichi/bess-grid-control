@@ -9,12 +9,12 @@
 | Etapa | Situação atual | Alteração proposta |
 |---|---|---|
 | C | [PowerLimits e NodeCostMPC](../controllers/mpc/node_cost.py) recebem faixas temporárias. [BaseController](../controllers/base.py) expõe diagnóstico | Preservar C e separar o diagnóstico privado da mensagem pública |
-| P0 | `plan()` retorna apenas a trajetória de P | Extrair a solução completa e o custo por parcela. Preservar a saída de `plan()` para os consumidores atuais |
-| P1–P2 | Não há cotação de serviços | Criar `controllers/mpc/flexibility.py` com `offer()` e funções de avaliação de perfis e filtragem I2 |
-| P3 | `limits_ack` confirma apenas limites | Implementar `respond(request)` e registro de compromissos por bateria e episódio |
-| P4 | [EconomicMPC](../controllers/mpc/grid.py) aplica C. [ResidualCollector](../controllers/residual_sac/collector.py) corrige a base | Passar D ao LP nos caminhos individual e em lote. Conferir a execução física e preservar o ator |
-| P5 | `report()` mede execução e violações de C | Acrescentar um relatório por pedido e `settle_service()` separado do ajuste terminal do SAC |
-| P6 | Há regressões de C e despacho | Criar `tests/test_bess_flexibility.py` com comprador simulado e ensaios pareados |
+| P0 | **Feito (19/12/2026).** `solve()` em [node_cost.py](../controllers/mpc/node_cost.py) devolve P, energia e custo por parcela, ou `None` se inviável. `plan()` mantém a saída | — |
+| P1–P2 | **Feito (19/12/2026).** [flexibility.py](../controllers/mpc/flexibility.py): `offer()` cota um perfil absoluto (`p_kw`) ou uma redução (`reduction_kw`), com preço igual ao custo de oportunidade e recuperação. `public()` filtra as mensagens I2 por `FIELDS` | Várias opções por pedido e margem acima do piso |
+| P3 | **Feito (19/12/2026).** `respond()` aceita uma vez por `request_id`: recusa oferta vencida, pagamento abaixo do preço, conflito e inviabilidade | Contraproposta e mais de um compromisso por passo |
+| P4 | **Feito (19/12/2026).** O compromisso aceito vira janelas firmes do `PowerLimits` (`set_limits(..., firm=True)`), que podem excluir o zero. O LP impõe as janelas como linhas de `A_ub`. Se D for inviável, o [EconomicMPC](../controllers/mpc/grid.py) refaz o plano só com C | Conferir a execução física com o residual em malha fechada |
+| P5 | **Feito (19/12/2026).** `deliver(report)` gera o registro público por pedido e passo (P executado e erro em relação à faixa). `settle_service()` compara o valor do comprador com o pagamento acordado vezes a fração de passos entregues: `pending` enquanto faltar passo, `disputed` se diferir e `settled` uma única vez | Pagamento proporcional ao erro em kW e liquidação de pedidos não entregues por recuo para C |
+| P6 | **Feito (19/12/2026).** [test_bess_flexibility.py](../tests/test_bess_flexibility.py): comprador por roteiro em malha fechada no Torch com o MPC puro (pedido, oferta, aceite, quatro passos entregues, liquidação única) | Repetir com MPC + residual treinado e ensaios pareados com e sem pedido |
 
 Usar $t\in\mathcal T$ para o instante de decisão, $k\in\mathcal K$ para o deslocamento no horizonte, $\tau=t+k$ para o passo planejado e $j\in\mathcal J$ para a fase. Omitir o índice do dispositivo quando fixo. Potência em kW, reativo em kvar, energia em kWh, tempo em horas e custos em CHF. P positivo carrega. Q positivo injeta. $[x]_+=\max(x,0)$.
 

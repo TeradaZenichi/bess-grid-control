@@ -51,18 +51,6 @@ def node_scope(bess_bus, buses):
             "parameters": {"node_cost": {"aggregate": True}}}
 
 
-def wear_terms(degradation, bess, dt):
-    """Reward weights and parameters of the battery degradation cost (both terms linear).
-
-    Cycle wear: cycle_cost per kWh discharged from the cells, charged as cycle_cost / 2 per kWh
-    of cell throughput (charge + discharge). Calendar wear: calendar_cost per kWh of capacity and
-    hour, per unit of SoC above calendar_soc (environment term soc_reserve with that maximum).
-    """
-    weights = {"throughput": degradation["cycle_cost"] / 2,
-               "soc_reserve": degradation["calendar_cost"] * bess["e_cap_kwh"] * dt}
-    return weights, {"soc_reserve": {"maximum": degradation["calendar_soc"]}}
-
-
 class Config(SimpleNamespace):
     """JSON values with shared controller settings and reproducible run paths."""
 

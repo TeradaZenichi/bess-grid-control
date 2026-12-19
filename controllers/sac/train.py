@@ -20,9 +20,10 @@ from .networks import Actor, Critic
 from .observation import FEATURE_NAMES
 from .torch_collection import TorchCollector, stack_states
 from .torch_replay import TorchReplayPool
-from ..base import node_scope, shared_case, wear_terms
+from ..base import shared_case
 from ..episodes import split_episodes
 from ..normalization import ObservationScaling
+from ..objectives import Objectives
 
 
 def terminal_settlement(bess, soc, buy_price, sell_price):
@@ -70,14 +71,13 @@ class SACTrainer:
     def alpha(self):
         return self.log_alpha.exp()
 
+    def objective(self):
+        """Reward terms {term: CHF per unit} of the specialist (controllers.objectives)."""
+        return {self.config.reward_term: 1.0} | self.objectives.wear()
+
     def scopes(self):
         """Reward scopes of the Torch environment."""
-        config = self.config
-        weights, parameters = wear_terms(config.degradation, self.bess, self.case.dt_h)
-        node = node_scope(self.bess["bus"], (item.rsplit(".", 1)[0] for item in self.case.network.nodes))
-        return {config.bess_id: {"devices": {"bess": [config.bess_id]}, "buses": node["buses"],
-                                 "weights": {config.reward_term: 1.0} | weights,
-                                 "parameters": node["parameters"] | parameters}}
+        return {self.config.bess_id: self.objectives.scope(self.objective())}
 
     def initial_soc(self, lanes):
         """SoC of each training lane at reset; lanes left out keep the case value."""
@@ -154,6 +154,7 @@ class SACTrainer:
         config = self.config
         self.bess = next(item.config for item in self.case.bess if item.id == config.bess_id)
         self.scaling = ObservationScaling.from_case(self.case, self.bess["bus"])
+        self.objectives = Objectives(config, self.case, self.bess)
         config.dt_h = self.case.dt_h
         config.action_mode = self.ACTION_MODE or config.action_mode
         self.actions = bess_actions(self.bess, self.scaling.s_base_kva, config)
