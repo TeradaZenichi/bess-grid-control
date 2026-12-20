@@ -7,7 +7,8 @@ from opendss_environment import Action, EnvironmentConfig, MicrogridEnv, PhaseAc
 from powerflow_torch_environment import MicrogridEnv as TorchEnv, NamedEnvironment
 
 from controllers.base import ROOT
-from controllers.mpc.node_cost import NodeCostMPC, plan
+from controllers.mpc.node_cost import plan
+from controllers.mpc.tools.named import NodeCostMPC
 from tests.test_sac_observation import sample
 
 
@@ -39,7 +40,7 @@ class ControllerMessagesTest(unittest.TestCase):
 
         def solve(price):
             return plan(np.full(4, 60.), np.full(4, price), np.zeros(4), 60., BESS, .25, .17,
-                        policy.config.degradation, policy.horizon_limits(times))
+                        policy.config.degradation, policy.mpc.horizon_limits(times))
 
         np.testing.assert_allclose(solve(.01), [40, 10, 3, 40])
         np.testing.assert_allclose(solve(.6), [-40, -7, -7, -40])
@@ -58,6 +59,9 @@ class ControllerMessagesTest(unittest.TestCase):
         self.assertTrue(10 - 1e-6 <= power() <= 12 + 1e-6)
         mpc.set_limits(dict(start=start, steps=1, p_min_kw=-5, p_max_kw=5, id="c"))
         self.assertTrue(-5 - 1e-6 <= power() <= 5 + 1e-6)
+        mpc.set_limits(None)
+        self.assertEqual(mpc.limits_at(start)[2], ["d"])
+        self.assertTrue(10 - 1e-6 <= power() <= 12 + 1e-6)
 
     def test_report_uses_executed_phases(self):
         policy = NodeCostMPC(BESS)

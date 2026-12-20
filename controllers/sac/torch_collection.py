@@ -20,9 +20,9 @@ class TorchCollector:
         self.validation_reward = getattr(trainer, "validation_reward", None)
         self.prices = torch.as_tensor(trainer.case.prices[:, 0], device=trainer.device)
         self.ahead = torch.arange(4, 97, 4, device=trainer.device)
-        from ..base import Config as ControllerConfig  # late imports: mpc.replay imports sac.train
+        from ..mpc import Config as MPCConfig  # late imports: mpc.replay imports sac.train
         from ..mpc.replay import MeterForecast
-        self.demand = MeterForecast(trainer.case, trainer.bess, vars(ControllerConfig.controller("mpc")), count)
+        self.demand = MeterForecast(trainer.case, trainer.bess, vars(MPCConfig()), count)
         self.forecast = torch.zeros((count, 24), device=trainer.device)
         self.env = env = MicrogridEnv(trainer.case, num_envs=count, device=trainer.device,
                                      dtype=getattr(torch, config.dtype), controllers=scopes)

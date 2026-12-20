@@ -1,8 +1,8 @@
 """Residual SAC trainer for the node unbalance, on top of the economic MPC run live (ResidualCollector)."""
 import torch
 
-from ..mpc.grid import EconomicMPC
-from ..sac.train import SACTrainer, terminal_settlement
+from ..mpc.economic import EconomicMPC
+from ..sac.train import SACTrainer
 from .collector import FEATURE_NAMES, ResidualCollector
 
 
@@ -21,9 +21,15 @@ class ResidualSAC(SACTrainer):
         last, actions = self.actor.network[-1], sizes[1]
         torch.nn.init.uniform_(last.weight[:actions], -self.INITIAL_WEIGHT, self.INITIAL_WEIGHT)
         torch.nn.init.zeros_(last.bias[:actions])
+        if hasattr(self, "target_actor"):
+            self.target_actor.load_state_dict(self.actor.state_dict())
         steps = [step for window in self.episodes for step in range(window["start_step"], window["end_step_exclusive"])]
         self.energy_price = float(self.case.prices[steps, 0].mean())
         return sizes
+
+    def run_name(self):
+        """The variant leads the default trial name: the three variants share one results folder."""
+        return f"{self.config.variant}_{super().run_name()}"
 
     def objective(self):
         terms = self.objectives.unbalance()
@@ -50,5 +56,6 @@ class ResidualSAC(SACTrainer):
         self.optuna_trial = trial
         return self.train(trial=f"{trial.study.study_name}_trial_{trial.number:03d}")["score"]
 
-    def settlement(self, soc, buy, sell):
-        return terminal_settlement(self.bess, soc, buy, sell)
+    def validation_reward(self, collector, rewards, before, after):
+        """Price incremental losses once, without settling the MPC's terminal energy."""
+        return rewards - self.loss_cost(collector, before, after)

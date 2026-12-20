@@ -17,7 +17,7 @@ from controllers.sac.train import SACTrainer, terminal_settlement
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CASE = ROOT / "data/switzerland/5bus/config.json"
+CASE = ROOT / "data/switzerland/5bus_v3/config.json"
 
 
 def temporary_output(directory):

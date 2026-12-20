@@ -1,12 +1,9 @@
-"""Shared inference contract; training belongs to each implementation."""
-from abc import ABC, abstractmethod
+"""Shared configuration, case loading, node scope and result paths."""
 from copy import deepcopy
 from functools import cache
 import json
 from pathlib import Path
 from types import SimpleNamespace
-
-from opendss_environment import PhaseAction, TotalAction
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,56 +69,6 @@ class Config(SimpleNamespace):
     def output_path(self, trial, root=None):
         """results/<case>/<objective>/<controller>/<run>[/<architecture>]/seed_<seed>."""
         folder = case_folder(self.case_path, root) / self.reward_term / self.controller_type / trial
-        if self.controller_type == "sac":
+        if self.controller_type in ("sac", "td3", "ppo"):  # direct agents compare architectures; residual ones do not
             folder /= self.architecture
         return folder / f"seed_{self.seed}"
-
-
-class BaseController(ABC):
-    def reset(self) -> None:
-        """Clear policy memory at episode start without changing device state."""
-
-    def status(self, observation):
-        """One-step AC flexibility at Q=0 with balanced dispatch."""
-        b, dt = self.parameters, observation["dt_h"]
-        soc = observation["components"]["bess"][self.id]["soc_before_frac"]
-        energy = max(0., soc - b["soc_min_frac"]) * b["e_cap_kwh"]
-        space = max(0., b["soc_max_frac"] - soc) * b["e_cap_kwh"]
-        lo, hi, ids = self.limits_at(observation["timestamp"])
-        return {"sender": self.id, "start": observation["timestamp"], "step_s": round(dt * 3600),
-                "soc_frac": soc, "available_cell_kwh": energy, "limits_ids": ids,
-                "feasible_p_min_kw": -min(-lo, b["p_discharge_max_kw"], b["s_max_kva"], energy * b["eta_discharge"] / dt),
-                "feasible_p_max_kw": min(hi, b["p_charge_max_kw"], b["s_max_kva"], space / (dt * b["eta_charge"]))}
-
-    def limits_at(self, timestamp):
-        return -float("inf"), float("inf"), []
-
-    def set_limits(self, limits):
-        raise NotImplementedError("External BESS limits require the economic MPC")
-
-    def report(self, info, *, base_p_kw=None):
-        """Read a completed step from the named environment's full info."""
-        before = info["observation_before"]
-        scale = before["base"]["s_base_kva"]
-        actual = info["executed_action"]["bess"][self.id]
-        request = info["requested_action"]["bess"][self.id]
-        saturated = False
-        powers = []
-        for field in ("p_net_pu", "q_injection_pu"):
-            measured, target = actual[field], request.get(field, 0.)
-            if not isinstance(target, dict):
-                target = dict.fromkeys(measured, target / len(measured))
-            saturated |= any(abs(value - target[phase]) * scale > 1e-6 for phase, value in measured.items())
-            powers.append({phase: value * scale for phase, value in measured.items()})
-        lo, hi, ids = self.limits_at(before["timestamp"])
-        net = sum(powers[0].values())
-        violation = max(lo - net, net - hi, 0.)
-        return {"sender": self.id, "start": before["timestamp"], "limits_ids": ids, "base_p_kw": base_p_kw,
-                "executed_p_kw": powers[0], "executed_q_inj_kvar": powers[1], "soc_end_frac": actual["soc_after_frac"],
-                "inverter_loss_kw": actual["inverter_loss_pu"] * scale, "saturated": saturated,
-                "violation_kw": violation, "reason": "power_limit" if violation > 1e-6 else "saturation" if saturated else None}
-
-    @abstractmethod
-    def act(self, observation: dict, objective: dict) -> TotalAction | PhaseAction:
-        """Return one BESS command from its filtered pre-action observation."""
-        raise NotImplementedError

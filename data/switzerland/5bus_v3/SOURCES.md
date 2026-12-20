@@ -20,7 +20,7 @@ Every input has a citable source or a declared assumption. Generated with
 | Buy tariff | ewz.natur households, CHF/kWh excl. VAT, high Mon-Sat 06-22 h: 2023 0.2585 / 0.1510, 2024 0.2790 / 0.1735 | ewz "Netznutzungs- und Energietarife 2023" (Internet Archive copy) and "Stromtarife 2024"; see `../prices/sources/README.md` |
 | Sell price | 0.1350 high / 0.0945 low (energy 0.0850 / 0.0445 + 0.05 guarantee of origin) | ewz EEA solar feed-in sheet valid in 2024, also used for 2023 (2023 sheet not found; ewz announced an average of 0.13 from 2023): declared |
 | Spot price (scenario) | CH day-ahead, hourly, EUR/MWh | Energy-Charts API, data Bundesnetzagentur / SMARD.de, CC BY 4.0 (`../prices/sources/`) |
-| EVs | 24 EVSEs, ASAP charging; chargers >= 50 kW on the busbar, the others along the feeders | GridCharge / ChargePlace Scotland sessions mapped to the case timeline (`docs/ev-support.md`); 120 kWh battery and target SoC 1.0 assumed |
+| EVs | 24 EVSEs, ASAP charging; chargers >= 50 kW on the busbar, the others along the feeders | GridCharge / ChargePlace Scotland sessions mapped to the case timeline (`.planning/docs/ev-support.md`); 120 kWh battery and target SoC 1.0 assumed |
 | BESS | `b1` at `bus_004_lv` (busbar): 100 kWh, 40 kW, 50 kVA, efficiencies 95% / 95% on the net cell power, SoC 10-100%, initial 50%; power moved between phases goes through the DC link with an inverter efficiency of 97.5% per conversion (typical European efficiency of three-phase battery inverters, 97-98%; to verify against a datasheet) | design choice; on the busbar the node cost stays linear in BESS power |
 
 ## Degradation cost (`controllers/config.json`, `degradation`)

@@ -1,18 +1,12 @@
-"""Receding-horizon LP that minimizes the node energy cost with a forecast of the node load."""
-from copy import deepcopy
-
+"""Receding-horizon LP that minimizes the node energy cost with a forecast of the node load, and its power windows
+(PowerLimits: contract C, and D commitments as firm windows)."""
 import numpy as np
 import pandas as pd
 from scipy.optimize import linprog
 
-from opendss_environment import TotalAction
-
-from ..base import BaseController, Config, shared_case
-from .flexibility import Flexibility
-
 
 class PowerLimits:
-    """Total AC power windows, shared by the named and batched MPC."""
+    """Total AC power windows of the economic MPC (contract C, and D commitments as firm windows)."""
 
     windows = None
 
@@ -22,7 +16,7 @@ class PowerLimits:
         A firm window (an accepted commitment) may exclude zero; the others must keep idle allowed.
         """
         if limits is None:
-            self.windows = None
+            self.windows = {key: w for key, w in (self.windows or {}).items() if w[-1]} or None
             return None
         start = pd.Timestamp(limits["start"])
         steps, seconds = limits["steps"], limits.get("step_s", 900)
@@ -97,55 +91,3 @@ def solve(load, buy, sell, energy, bess, dt, terminal_price, wear, limits=None):
     return {"power": x[charge] - x[discharge], "energy": x[stored],
             "cost": {"energy": part(imported, exported), "cycle": part(charge, discharge), "calendar": part(excess),
                      "terminal": -terminal_price * x[stored.stop - 1]}}
-
-
-class NodeCostMPC(Flexibility, PowerLimits, BaseController):
-    """The batched economic MPC (grid.EconomicMPC) on named observations: the same forecasts and current-step
-    estimate as in the Torch comparisons, so both simulators run the same controller. Quotes and accepts
-    firm profiles (flexibility.Flexibility)."""
-
-    cached = (None,)
-
-    def __init__(self, bess, settings=None, *, scaling=None):
-        from .grid import EconomicMPC  # late import: grid imports this module
-        from .replay import MeterForecast
-        from ..normalization import ObservationScaling
-        self.parameters = deepcopy(bess)
-        self.config = Config.controller("mpc", settings)
-        self.id, self.bus, self.extra_features = bess["id"], bess["bus"], ("branches",)
-        case = shared_case(self.config.case_path)
-        self.scaling = scaling or ObservationScaling.from_case(case, self.bus)
-        self.demand = MeterForecast(case, bess, vars(self.config), 1)
-        self.mpc = EconomicMPC(case, self.parameters, {}, settings=settings)
-        self.steps = pd.Series(range(len(case.timestamps)), index=pd.DatetimeIndex(case.timestamps))
-
-    def reset(self):
-        self.cached = (None,)
-
-    def inputs(self, observation):
-        """Step, SoC and load forecast, computed once per step: the forecast keeps a history."""
-        if self.cached[0] != observation["timestamp"]:
-            device = observation["components"]["bess"][self.id]
-            index = [self.steps[pd.Timestamp(observation["timestamp"])]]
-            previous = (sum(device["previous_p_kw"].values()) if "previous_p_kw" in device else
-                        sum(device["previous_p_pu"].values()) * self.scaling.s_base_kva)
-            loads = self.demand.predict([0], index, [meter_kw(observation["branches"], self.scaling) - previous])
-            self.cached = (observation["timestamp"], index, [device["soc_before_frac"]], loads)
-        return self.cached[1:]
-
-    def problem(self, observation):
-        """Arguments of solve() over this step's horizon, and its timestamps."""
-        index, soc, loads = self.inputs(observation)
-        return self.mpc.problem(index[0], soc[0], loads[0])
-
-    def act(self, observation, objective=None):
-        self.mpc.windows = self.windows
-        power = self.mpc.act(*self.inputs(observation))[0, :, 0].sum()
-        return TotalAction(float(power) / observation["base"]["s_base_kva"])
-
-
-def meter_kw(flows, scaling):
-    """Import at the local transformer terminal."""
-    return -scaling.s_base_kva * sum(row["p_flow_pu"] for row in flows
-                                     if row["element"].lower() == scaling.meter_element.lower()
-                                     and row["terminal"] == scaling.meter_terminal)

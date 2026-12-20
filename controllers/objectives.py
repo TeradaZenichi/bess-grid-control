@@ -5,7 +5,7 @@ LV side, cable losses included), throughput (kWh of cell throughput), soc_reserv
 hour), voltage (pu.h outside the case band, summed over the node phases), unbalance (%.h of VUF above vuf_max_pct
 at the three-phase node buses) and branch_overload (unit.h of T4 LV loading above its rating, summed over phases).
 The Torch environment computes the terms; weights and limits live in the `objectives` block of config.json.
-The numpy penalties recompute the same quantities from raw measurements (tools.evaluate_controller, OpenDSS).
+The numpy penalties recompute the same quantities from raw measurements (tools.verification.evaluate_controller, OpenDSS).
 """
 import numpy as np
 

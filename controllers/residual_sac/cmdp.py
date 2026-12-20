@@ -48,9 +48,9 @@ class ConstrainedResidualSAC(FixedResidualSAC):
         return sizes
 
     def update_multiplier(self, excess, active):
-        """Dual ascent on the mean excess of the active lanes (pu.h per step); never below zero."""
-        mean = float(excess[active].mean())
-        self.multiplier = max(0.0, self.multiplier + self.config.multiplier_lr * (mean - self.budget))
+        """Keep the same weight per transition as lanes finish."""
+        gap = float((excess[active] - self.budget).sum()) / len(active)
+        self.multiplier = max(0.0, self.multiplier + self.config.multiplier_lr * gap)
         self.excess_sum[:len(active)] += excess * active
         return self.multiplier
 
@@ -63,7 +63,7 @@ class ConstrainedResidualSAC(FixedResidualSAC):
     def validation_reward(self, collector, rewards, before, after):
         excess = -collector.terms["voltage"] * self.case.dt_h
         self.validation_excess += excess * before.active
-        return rewards + self.weight * excess - self.loss_cost(collector, before, after)
+        return super().validation_reward(collector, rewards + self.weight * excess, before, after)
 
     def evaluate(self, *, actor=None):
         self.validation_excess = 0.0

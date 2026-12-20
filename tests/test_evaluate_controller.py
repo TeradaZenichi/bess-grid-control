@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 
 from controllers.base import Config
-from controllers.mpc.node_cost import NodeCostMPC
-from tools.evaluate_controller import evaluate, torch_commands, year_windows
+from controllers.mpc.tools.named import NodeCostMPC
+from tools.verification.evaluate_controller import evaluate, torch_commands, year_windows
 
 
 class ControllerEvaluationTest(unittest.TestCase):
@@ -65,7 +65,7 @@ class ControllerEvaluationTest(unittest.TestCase):
     def test_replay_applies_the_torch_commands_open_loop(self):
         self.assertEqual([c.shape for c in torch_commands("mpc", Config.controller(), 35040, 2)], [(1, 3, 2)] * 2)
         command = np.array([[[5., 0.], [-3., 1.], [0., -2.]]])
-        with TemporaryDirectory() as directory, patch("tools.evaluate_controller.torch_commands", return_value=[command] * 4):
+        with TemporaryDirectory() as directory, patch("tools.verification.evaluate_controller.torch_commands", return_value=[command] * 4):
             frame = evaluate({"output_root": directory, "step_limit": 4, "replay": "mpc"})
             devices = pd.read_csv(next(Path(directory).rglob("sim_devices_timeseries.csv.gz")))
             report = json.loads(next(Path(directory).rglob("evaluation.json")).read_text())

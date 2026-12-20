@@ -6,9 +6,9 @@ import numpy as np
 import torch
 from powerflow_torch_environment import elements
 
+from controllers import mpc
 from controllers.base import Config, shared_case
 from controllers.episodes import split_episodes
-from controllers.mpc.grid import EconomicMPC
 from controllers.sac import trainer
 from controllers.residual_sac.collector import radial, single
 from tools import compare_grid
@@ -53,9 +53,10 @@ class DispatchStepTest(unittest.TestCase):
 
 class ResidualCommandTest(unittest.TestCase):
     def test_zero_net_limit_allows_transfer(self):
-        mpc = EconomicMPC(CASE, BESS, {})
-        mpc.set_limits(dict(start=CASE.timestamps[0], steps=1, p_min_kw=0, p_max_kw=0))
-        base = torch.tensor(mpc.act([0], [.5], np.zeros((1, 96)))[..., 0].sum(1))
+        act = mpc.policy(CASE, BESS)
+        ack = act.set_limits(dict(start=CASE.timestamps[0], steps=1, p_min_kw=0, p_max_kw=0))
+        self.assertEqual(ack["status"], "applied")
+        base = torch.tensor(act(dict(index=[0], soc=[.5], forecast=np.zeros((1, 96))))[..., 0].sum(1))
         command = radial(torch.ones(1, 5), base, torch.tensor([[.5]]), BATTERY, CASE.dt_h)
         p, q, _ = execute(command.numpy())
         self.assertAlmostEqual(p.sum(), 0.)

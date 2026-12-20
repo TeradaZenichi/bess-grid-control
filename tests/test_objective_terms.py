@@ -83,8 +83,9 @@ class TrainerScopesTest(unittest.TestCase):
         residual = {"unbalance": 100 * DT} | wear
         expected = {"node_cost": {"node_cost": 1.0} | wear, "unbalance": {"node_cost": 1.0} | residual,
                     "residual": residual, "fixed": residual | {"voltage": 1000 * DT},
-                    "cmdp": residual | {"voltage": 1000 * DT}}
-        agents = {name: trainer({"reward_term": name}) for name in ("node_cost", "unbalance")}
+                    "cmdp": residual | {"voltage": 1000 * DT},
+                    "all": {"node_cost": 1.0} | residual | {"voltage": 1000 * DT, "branch_overload": 1000 * DT}}
+        agents = {name: trainer({"reward_term": name}) for name in ("node_cost", "unbalance", "all")}
         agents |= {name: residual_trainer({"variant": name}) for name in ("residual", "fixed", "cmdp")}
         for name, agent in agents.items():
             with self.subTest(name):
@@ -100,6 +101,15 @@ class TrainerScopesTest(unittest.TestCase):
                     self.assertEqual(scope["parameters"]["unbalance"], {"maximum_pct": 2.0})
                 if "voltage" in expected[name]:
                     self.assertEqual(scope["parameters"]["voltage"], {"v_min": 0.95, "v_max": 1.05})
+                if "branch_overload" in expected[name]:
+                    self.assertEqual((scope["branches"], scope["parameters"]["branch_overload"]),
+                                     (["Transformer.t4"], {"terminal": 2}))
+
+    def test_default_trial_names(self):
+        """The residual variants share one results folder: the variant leads the trial name."""
+        self.assertTrue(trainer({"reward_term": "all"}).run_name().startswith("trial_"))
+        for name in ("residual", "fixed", "cmdp"):
+            self.assertTrue(residual_trainer({"variant": name}).run_name().startswith(f"{name}_trial_"))
 
 
 if __name__ == "__main__":

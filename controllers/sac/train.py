@@ -39,6 +39,7 @@ class SACTrainer:
     FEATURES = FEATURE_NAMES  # observation features of one step
     COLLECTOR = TorchCollector  # Torch lanes of training and validation
     REWARD_SIZE = 1
+    LOSSES = ("critic_loss", "actor_loss", "alpha_loss", "alpha")  # means per episode in training.jsonl
 
     def __init__(self, config=None):
         self.config = config if config is not None else Config()
@@ -95,11 +96,15 @@ class SACTrainer:
         """Cost added at the end of a validation window."""
         return 0.0
 
+    def run_name(self):
+        """Default trial name: the UTC start time."""
+        return datetime.now(timezone.utc).strftime("trial_%Y%m%d_%H%M%S_%f")
+
     def train(self, *, trial=None):
         """Train on chronological blocks and score the actor on held-out windows."""
         config = self.config
         started, validation_wait = perf_counter(), 0.0
-        trial = trial or datetime.now(timezone.utc).strftime("trial_%Y%m%d_%H%M%S_%f")
+        trial = trial or self.run_name()
         output = config.output_path(trial)
         output.mkdir(parents=True, exist_ok=False)
         torch.manual_seed(config.seed)
@@ -107,8 +112,7 @@ class SACTrainer:
         queues = self.episode_queues(max(1, min(config.num_envs, len(self.episodes), config.num_training_episodes)))
         self.collector = self.COLLECTOR(self, len(queues), scopes, training=True)
         self.validator = self.COLLECTOR(self, len(self.validation), scopes)
-        self.replay = TorchReplayPool(config, len(self.FEATURES), action_size, len(queues),
-                                      device=self.device, reward_size=self.REWARD_SIZE)
+        self.replay = self.memory(action_size, len(queues))
 
         self.checkpoint, self.best = output / "actor.pt", None
         pending, validated_version = None, 0
@@ -118,7 +122,9 @@ class SACTrainer:
             rows = self.collect(queues, progress)
             for episode, (row, version) in enumerate(tqdm(rows, total=config.num_training_episodes,
                                                           desc="Train episodes"), 1):
-                row["episode"] = episode
+                steps_done = getattr(self, "critic_updates", version)
+                row.update(episode=episode, total_updates=version, critic_updates=steps_done,
+                           actor_updates=steps_done // getattr(config, "policy_delay", 1))
                 with (output / "training.jsonl").open("a", encoding="utf-8") as stream:
                     stream.write(json.dumps(row, allow_nan=False) + "\n")
                 if self.prune:
@@ -163,6 +169,11 @@ class SACTrainer:
         self.architecture(input_size, action_size)
         return input_size, action_size, self.scopes()
 
+    def memory(self, action_size, lanes):
+        """Transitions kept for the updates: one chronological replay ring per lane."""
+        return TorchReplayPool(self.config, len(self.FEATURES), action_size, lanes,
+                               device=self.device, reward_size=self.REWARD_SIZE)
+
     def episode_queues(self, count):
         """Repeat the training year up to the budget and deal its windows to the lanes in turn."""
         windows = list(islice(cycle(self.episodes), self.config.num_training_episodes))
@@ -179,8 +190,12 @@ class SACTrainer:
             latent = torch.as_tensor(latent, device=self.device)
             actions.append(self.actor.project(stack_states(states[:warmup]), latent))
         if warmup < len(states):
-            actions.append(self.actor(stack_states(states[warmup:]))[0])
+            actions.append(self.explore(stack_states(states[warmup:])))
         return torch.cat(actions)
+
+    def explore(self, states):
+        """Exploratory actions of the actor after warmup: stochastic samples."""
+        return self.actor(states)[0]
 
     def collect(self, queues, progress):
         """Step all lanes together and yield (episode record, update count) as windows finish."""
@@ -217,12 +232,11 @@ class SACTrainer:
             for row in finished:
                 yield self._summary(row, total), updates
 
-    @staticmethod
-    def _summary(row, total):
+    def _summary(self, row, total):
         losses = row.pop("losses")
         row.update(updates=len(losses), total_steps=total, mean_reward=row["reward_sum"] / row["steps"],
                    elapsed_seconds=perf_counter() - row.pop("started"))
-        for name in ("critic_loss", "actor_loss", "alpha_loss", "alpha"):
+        for name in self.LOSSES:
             row["mean_" + name] = float(sum(loss[name] for loss in losses)) / len(losses) if losses else None
         return row
 

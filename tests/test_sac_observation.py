@@ -10,11 +10,11 @@ from opendss_environment import EnvironmentConfig, MicrogridEnv
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BESS = json.loads((ROOT / "data/switzerland/5bus/devices.json").read_text())["bess"][0]
+BESS = json.loads((ROOT / "data/switzerland/5bus_v3/devices.json").read_text())["bess"][0]
 SCALING = ObservationScaling(
     voltage_deviation_ref_pu=0.05, vuf_ref_pct=2.0, price_ref_per_kwh=0.2,
     s_base_kva=1000.0, bus=BESS["bus"], v_base_ln_kv=0.22,
-    meter_element="Transformer.t4", meter_terminal=2, meter_s_kva=250.0, meter_phases=3,
+    meter_element="Transformer.t4", meter_terminal=2, meter_s_kva=125.0, meter_phases=3,
 )
 
 
@@ -36,7 +36,7 @@ def sample(step=0):
 
 class ScalingTest(unittest.TestCase):
     def test_network_references_read_ratings_without_solving_or_advancing(self):
-        env = MicrogridEnv(EnvironmentConfig(ROOT / "data/switzerland/5bus/config.json", 2))
+        env = MicrogridEnv(EnvironmentConfig(ROOT / "data/switzerland/5bus_v3/config.json", 2))
         self.addCleanup(env.close)
         env.reset(seed=42)
         dss = env.dss._dss
@@ -47,7 +47,7 @@ class ScalingTest(unittest.TestCase):
             t4 = ObservationScaling.from_environment(env, "bus_004_lv")
             line = ObservationScaling.from_environment(env, "bus_004", "Line.line_003_004")
             solve.assert_not_called()
-        self.assertEqual((t2.meter_s_kva, t4.meter_s_kva), (400, 250))
+        self.assertEqual((t2.meter_s_kva, t4.meter_s_kva), (400, 125))
         self.assertAlmostEqual(line.meter_s_kva, 600)
         self.assertEqual(t4.meter_terminal, 2)
         self.assertEqual(t4.v_base_ln_kv, 0.22)

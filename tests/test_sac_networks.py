@@ -15,7 +15,7 @@ from controllers.sac.train import SACTrainer
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BESS = json.loads((ROOT / "data/switzerland/5bus/devices.json").read_text())["bess"][0]
+BESS = json.loads((ROOT / "data/switzerland/5bus_v3/devices.json").read_text())["bess"][0]
 
 
 def make_actor(settings):

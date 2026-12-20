@@ -7,6 +7,8 @@ per request, zero margin over the opportunity cost, no counteroffer, at most one
 import numpy as np
 import pandas as pd
 
+from .node_cost import solve
+
 FIELDS = {"offer": ("offer_id", "request_id", "start", "steps", "step_s", "p_kw", "tolerance_kw", "valid_until",
                     "price_chf", "recovery_h"),
           "response": ("request_id", "offer_id", "status", "reason"),
@@ -23,30 +25,35 @@ def public(kind, message):
 
 
 class Flexibility:
-    """Mixin for an MPC with PowerLimits and problem(observation) (solve() arguments and horizon timestamps)."""
+    """Mixin for an MPC with PowerLimits, case and problem(*state) (solve() arguments and horizon timestamps);
+    a state starts with the step index of case.timestamps, the current time."""
 
     offers = responses = delivered = settlements = None
 
-    def quote(self, observation, windows=()):
+    def now(self, state):
+        return pd.Timestamp(self.case.timestamps[int(state[0])])
+
+    def quote(self, state, windows=()):
         """solve() over this step's horizon with the stored windows plus extra firm ones; stored windows unchanged."""
-        from .node_cost import solve  # late import: node_cost imports this module
-        problem, times = self.problem(observation)
+        problem, times = self.problem(*state)
         stored = self.windows
         for window in windows:
-            self.set_limits(window, now=observation["timestamp"], firm=True)
+            self.set_limits(window, now=self.now(state), firm=True)
         limits, self.windows = self.horizon_limits(times), stored
         return solve(**problem, limits=limits), pd.DatetimeIndex(times), problem["dt"]
 
-    def offer(self, request, observation):
+    def firm_conflict(self, times):
+        return any(hard and start <= t < end for t in times for start, end, *_, hard in (self.windows or {}).values())
+
+    def offer(self, request, state):
         """Price a firm profile (absolute p_kw, or reduction_kw below the reference plan) or reject it."""
-        reference, times, dt = self.quote(observation)
+        reference, times, dt = self.quote(state)
         step = pd.Timedelta(seconds=request.get("step_s", 900))
         when = pd.Timestamp(request["start"]) + step * np.arange(request["steps"])
         inside, reason = times.isin(when), None
-        firm = any(hard and start <= t < end for start, end, *_, hard in (self.windows or {}).values() for t in when)
         if reference is None or inside.sum() < len(when) or step != pd.Timedelta(hours=dt):
             reason = "outside_horizon"
-        elif firm:
+        elif self.firm_conflict(when):
             reason = "conflict"
         else:
             target = (reference["power"][inside] - request["reduction_kw"] if "reduction_kw" in request
@@ -54,7 +61,7 @@ class Flexibility:
             tolerance = request.get("tolerance_kw", 0.)
             windows = [dict(id=f"{request['request_id']}/{k}", start=t, steps=1, step_s=step.seconds,
                             p_min_kw=p - tolerance, p_max_kw=p + tolerance) for k, (t, p) in enumerate(zip(when, target))]
-            option = self.quote(observation, windows)[0]
+            option = self.quote(state, windows)[0]
             reason = "infeasible" if option is None else None
         if reason:
             return public("response", request | {"status": "rejected", "reason": reason})
@@ -62,18 +69,18 @@ class Flexibility:
         back = np.flatnonzero(np.abs(option["energy"] - reference["energy"])[end - 1:] <= RECOVERY_KWH)
         offer = request | {"offer_id": f"{request['request_id']}/1", "step_s": step.seconds, "tolerance_kw": tolerance,
                            "p_kw": option["power"][inside].tolist(), "windows": windows,
-                           "valid_until": pd.Timestamp(observation["timestamp"]) + pd.Timedelta(seconds=VALID_S),
+                           "valid_until": self.now(state) + pd.Timedelta(seconds=VALID_S),
                            "price_chf": float(max(0., sum(option["cost"].values()) - sum(reference["cost"].values()))),
                            "recovery_h": back[0] * dt if len(back) else None}
         self.offers = {**(self.offers or {}), offer["offer_id"]: offer}
         return public("offer", offer)
 
-    def respond(self, selection, observation):
+    def respond(self, selection, state):
         """Accept a selected offer once: still valid, paid at least its price, feasible from the current state.
 
         The same selection again returns the recorded response; other content under the same request_id is rejected.
         """
-        key, now = selection["request_id"], pd.Timestamp(observation["timestamp"])
+        key, now = selection["request_id"], self.now(state)
         if key in (self.responses or {}):
             stored, response = self.responses[key]
             return response if stored == selection else public("response", selection | {"status": "rejected",
@@ -82,7 +89,8 @@ class Flexibility:
         reason = ("unknown" if offer is None or offer["request_id"] != key else
                   "expired" if now >= offer["valid_until"] else
                   "price" if selection.get("payment_chf", 0.) < offer["price_chf"] else
-                  "infeasible" if self.quote(observation, offer["windows"])[0] is None else None)
+                  "conflict" if self.firm_conflict(w["start"] for w in offer["windows"]) else
+                  "infeasible" if self.quote(state, offer["windows"])[0] is None else None)
         if reason is None:
             for window in offer["windows"]:
                 self.set_limits(window, now=now, firm=True)
@@ -96,16 +104,17 @@ class Flexibility:
         if response.get("status") == "accepted":
             return selection, self.offers[selection["offer_id"]]
 
-    def deliver(self, report):
-        """Public delivery records of one report() step, one per commitment active in it."""
-        power, records = sum(report["executed_p_kw"].values()), []
-        for name in report["limits_ids"]:
+    def deliver(self, start, power):
+        """Public delivery records of the step starting at `start` with executed total P `power` (kW), one per
+        commitment active in it."""
+        records = []
+        for name in self.limits_at(start)[2]:
             key, _, k = name.rpartition("/")
             if self.accepted(key):
                 window = self.accepted(key)[1]["windows"][int(k)]
                 error = max(window["p_min_kw"] - power, power - window["p_max_kw"], 0.)
                 self.delivered = {**(self.delivered or {}), (key, int(k)): error}
-                records.append(public("report", dict(request_id=key, start=report["start"], p_kw=power, error_kw=error)))
+                records.append(public("report", dict(request_id=key, start=start, p_kw=power, error_kw=error)))
         return records
 
     def settle_service(self, settlement):

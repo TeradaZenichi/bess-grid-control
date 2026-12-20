@@ -18,41 +18,48 @@ import pandas as pd
 import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
-from controllers import rules
-from controllers.base import Config, case_folder, shared_case
+from controllers import mpc, ppo, residual_ppo, residual_sac, residual_td3, sac, td3
+from controllers.base import case_folder, shared_case
 from controllers.episodes import split_episodes
-from controllers.mpc.grid import EconomicMPC, EdgeMPC, GridView
+from controllers.mpc.grid import GridView
 from controllers.mpc.replay import MeterForecast
 from controllers.normalization import ObservationScaling
 from controllers.objectives import Objectives
-from controllers.residual_sac import trainer as residual_trainer
-from controllers.sac import trainer
-from controllers.sac.torch_collection import stack_states
 from controllers.sac.train import terminal_settlement
+from tools.baselines import BASELINES
 
 
 WINDOWS = "validation"
 TEST_YEAR = 2024
-OBJECTIVES = ("voltage", "unbalance", "overload")
 # Reported, not enforced: VDE-AR-N 4105 limits the apparent power difference between phases of a
 # German LV installation to 4.6 kVA (a local rule; discussed in the results).
 PHASE_SPREAD_KVA = 4.6
 # A phase whose executed P or Q differs from the request by more than this (kW, kvar) was limited by the
 # environment (rating, power or energy limits); smaller differences are numerical rounding.
 SATURATION_KW = 1e-6
-CONTROLLERS = ("idle", "mpc", "mpc_perfect", "volt_var_watt", "phase_balance", "peak_shaving",
-               *(f"edge_{name}" for name in (*OBJECTIVES, "all")), "mpc+volt_var_watt", "mpc+phase_balance")
+CONTROLLERS = (*BASELINES, "mpc+volt_var_watt", "mpc+phase_balance")
+# Trained agents by the first part of their name: residual ones live in unbalance/<type>/<run>/seed_<n>,
+# direct ones in <objective>/<type>/<run>/<architecture>/seed_<n> and are named <type>/<objective>/<run>.
+LEARNED = {"sac": sac, "td3": td3, "ppo": ppo, "residual_sac": residual_sac, "residual_td3": residual_td3,
+           "residual_ppo": residual_ppo}
+
+
+def checkpoint_folder(name, root):
+    """Folder of a trained agent name (residual_<type>/<run>[/...] or <type>/<objective>/<run>[/...]) under root."""
+    kind, rest = name.split("/", 1)
+    if kind.startswith("residual_"):
+        return root / "unbalance" / kind / rest
+    objective, rest = rest.split("/", 1)
+    return root / objective / kind / rest
 
 
 def runs(name, root):
-    """Expand residual_sac/run or sac/objective/run into architecture and seed paths."""
-    if name.startswith("residual_sac/"):
-        folder, pattern = root / "unbalance" / name, "seed_*/actor.pt"
-    elif name.startswith("sac/"):
-        _, objective, run = name.split("/")
-        folder, pattern = root / objective / "sac" / run, "*/seed_*/actor.pt"
-    else:
+    """Expand a trained agent run into its architecture and seed paths; other names stay as they are."""
+    kind = name.split("/")[0]
+    if "/" not in name or kind not in LEARNED:
         return [name]
+    folder = checkpoint_folder(name, root)
+    pattern = "seed_*/actor.pt" if kind.startswith("residual_") else "*/seed_*/actor.pt"
     paths = sorted(folder.glob(pattern))
     if not paths:
         raise FileNotFoundError(folder / pattern)
@@ -60,16 +67,14 @@ def runs(name, root):
 
 
 def policy(name, case, bess, scaling):
-    """Callable (measurements) -> (lanes, 3, 2) per-phase BESS power.
+    """Callable (measurements) -> (lanes, 3, 2) per-phase BESS power: a trained agent of LEARNED (residual_sac/...,
+    sac/<objective>/..., td3, ppo and their residuals), a comparison model of tools.baselines, or "<base>+<rule>".
 
     "<base>+<rule>": the base controller sets the net power; the rule adds only its reactive power and
     its power moved between phases (its active power minus the phase mean), which need little energy.
     """
-    if name.startswith("residual_sac/"):
-        return sac_policy(case_folder(case.path) / "unbalance" / name / "actor.pt", residual_trainer)
-    if name.startswith("sac/"):
-        _, objective, path = name.split("/", 2)
-        return sac_policy(case_folder(case.path) / objective / "sac" / path / "actor.pt", trainer)
+    if name.split("/")[0] in LEARNED:
+        return LEARNED[name.split("/")[0]].policy(checkpoint_folder(name, case_folder(case.path)) / "actor.pt")
     if "+" in name:
         base, extra = (policy(part, case, bess, scaling) for part in name.split("+"))
         def combined(m):
@@ -78,49 +83,7 @@ def policy(name, case, bess, scaling):
             command[..., 1] += rule[..., 1]
             return command
         return combined
-    if name == "idle":
-        return lambda m: np.zeros((len(m["index"]), 3, 2))
-    if name in ("volt_var_watt", "phase_balance"):
-        return lambda m: rules.volt_var_watt(m["voltage"], bess) if name == "volt_var_watt" else rules.phase_balance(m["load"], m["soc"], bess)
-    if name == "peak_shaving":
-        return lambda m: rules.peak_shaving(m["load"][..., 0].sum(axis=1), scaling.meter_s_kva, bess)
-    if name in ("mpc", "mpc_perfect"):
-        controller = EconomicMPC(case, bess, {}, perfect=name == "mpc_perfect")
-        return lambda m: controller.act(m["index"], m["soc"], m["forecast"])
-    objective = name.removeprefix("edge_")
-    weights = Objectives(Config.controller("mpc"), case, bess).weights
-    controller = EdgeMPC(case, bess, weights if objective == "all" else {objective: weights[objective]})
-    def act(m):
-        edge = controller.view.signals(m["obs"].voltage_pu, m["obs"].branches, local=True)
-        return controller.act(m["index"], m["soc"], m["forecast"], edge, m["previous"])
-    return act
-
-
-def sac_policy(path, factory):
-    """Use the trainer's deterministic actor and physical dispatch."""
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    specialist = factory(checkpoint["settings"])
-    _, _, scopes = specialist.prepare()
-    specialist.actor.load_state_dict(checkpoint["actor"])
-    specialist.actor.eval()
-    collector = None
-
-    @torch.no_grad()
-    def act(m):
-        nonlocal collector
-        obs = m["obs"]
-        if collector is None:
-            collector = specialist.COLLECTOR(specialist, len(obs.index), scopes)
-        collector.encode(obs, obs.active, loads=m["forecast"][obs.active.numpy()])
-        lanes = obs.active.nonzero().flatten()
-        action = specialist.actor.deterministic_action(stack_states(collector._states(lanes.tolist()).values()))
-        if factory is residual_trainer:
-            act.base = collector.base.numpy()
-        dispatch = collector.dispatch(lanes, action, obs)
-        return dispatch[:, collector.target].numpy() * collector.env.base_kva
-    if factory is residual_trainer:
-        act.set_limits = specialist.mpc.set_limits
-    return act
+    return BASELINES[name](case, bess, scaling)
 
 
 def dispatch_step(base, command, p, q, loss, transfer_loss, dt):
@@ -150,7 +113,7 @@ def windows(case, config):
 
 def evaluate(name, case, config, bess, selected, commands=None):
     """Closed-loop run of one controller on all windows (one lane each); one row of metrics per window.
-    commands: a list that receives the (lanes, 3, 2) command of each step (tools.evaluate_controller replays it)."""
+    commands: a list that receives the (lanes, 3, 2) command of each step (tools.verification.evaluate_controller replays it)."""
     view, scaling = GridView(case, bess), ObservationScaling.from_case(case, bess["bus"])
     objectives = Objectives(config, case, bess)
     report = dict.fromkeys(("voltage", "unbalance", "branch_overload"), 1.0)  # raw excesses of the grid terms
@@ -224,7 +187,7 @@ def evaluate(name, case, config, bess, selected, commands=None):
 
 
 def main(names=CONTROLLERS):
-    config = Config.controller("mpc")
+    config = mpc.Config()
     case = shared_case(config.case_path)
     bess = next(item.config for item in case.bess if item.id == config.bess_id)
     selected = windows(case, config)

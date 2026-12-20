@@ -61,6 +61,20 @@ class MultiplierTest(unittest.TestCase):
         trainer = specialist()
         trainer.update_multiplier(torch.tensor([0.001, 100.0], dtype=torch.float64), torch.tensor([True, False]))
         self.assertAlmostEqual(trainer.multiplier, 1000.0)
+        trainer.update_multiplier(torch.tensor([0.003, 100.0], dtype=torch.float64), torch.tensor([True, False]))
+        self.assertAlmostEqual(trainer.multiplier, 1002.5)
+
+    def test_residual_validation_prices_losses_once(self):
+        collector = SimpleNamespace(terms={"voltage": torch.tensor([-0.004])})
+        before = SimpleNamespace(active=torch.tensor([True]))
+        for cls, reward, expected in [(ResidualSAC, -2., -2.5), (FixedResidualSAC, -3., -3.5),
+                                      (ConstrainedResidualSAC, -3., -2.5)]:
+            trainer = object.__new__(cls)
+            trainer.case, trainer.weight, trainer.validation_excess = SimpleNamespace(dt_h=.25), 1000, 0.
+            trainer.loss_cost = lambda *args: .5
+            value = trainer.validation_reward(collector, torch.tensor([reward]), before, None)
+            self.assertAlmostEqual(value.item(), expected)
+            self.assertEqual(trainer.settlement(.1, .2, .05), 0.)
 
     def test_episode_log_reports_the_signed_gap_and_resets(self):
         trainer = specialist()

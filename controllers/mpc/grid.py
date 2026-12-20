@@ -24,7 +24,6 @@ from ..normalization import ObservationScaling
 from ..objectives import Objectives
 from ..sac.observation import calendar_features
 from .forecast import forecast
-from .node_cost import PowerLimits, solve
 from .replay import idle_run, node_load, past
 
 
@@ -304,30 +303,6 @@ class _MPC:
             result.append(plan(idle, self.prices[window, 0], self.prices[window, 1], value * self.bess["e_cap_kwh"],
                                self.bess, dt, self.settings, self.model, self.weights, self.limits))
         return np.array(result)
-
-
-class EconomicMPC(PowerLimits, _MPC):
-    """The node-cost MPC (node_cost.solve), balanced over the phases."""
-
-    def problem(self, t, soc, load):
-        """Arguments of node_cost.solve at step t, without limits, and the horizon timestamps."""
-        idle = self.forecasts(int(t), load)
-        window = slice(int(t), int(t) + len(idle["load"]))
-        return dict(load=idle["load"], buy=self.prices[window, 0], sell=self.prices[window, 1],
-                    energy=soc * self.bess["e_cap_kwh"], bess=self.bess, dt=self.case.dt_h,
-                    terminal_price=self.settings["terminal_price"], wear=self.settings["degradation"]), \
-            self.case.timestamps[window]
-
-    def act(self, index, soc, loads):
-        """First step of the plan; if the commitments cannot be met, the plan with the other windows only."""
-        result = []
-        for t, value, load in zip(index, soc, loads):
-            problem, times = self.problem(t, value, load)
-            solution = solve(**problem, limits=self.horizon_limits(times)) or \
-                solve(**problem, limits=self.horizon_limits(times, firm=False))
-            result.append([[solution["power"][0] / 3, 0.0]] * 3)
-        return np.array(result)
-
 
 
 class EdgeEstimator:

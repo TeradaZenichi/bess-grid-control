@@ -11,7 +11,8 @@ from opendss_environment.data import episode_data, load_data
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CASE = ROOT / "data/switzerland/5bus/config.json"
+CASE = ROOT / "data/switzerland/5bus_v3/config.json"
+MV = {f"bus_00{k}" for k in range(1, 6)}  # the other buses are LV: busbars (_lv) and feeder nodes (_fXnY)
 
 
 class MVLVNetworkTest(unittest.TestCase):
@@ -20,9 +21,9 @@ class MVLVNetworkTest(unittest.TestCase):
         self.addCleanup(env.close)
         env.reset(seed=42)
         _, _, _, _, info = env.step(None)
-        self.assertEqual(len(env.current_bus_voltages_pu), 9)
-        self.assertTrue(all(load.bus.endswith("_lv") for load in env.load_list))
-        self.assertTrue(all(device.bus.endswith("_lv") for device in env.evse_list))
+        self.assertEqual(len(env.current_bus_voltages_pu), 25)
+        self.assertTrue(all(load.bus not in MV for load in env.load_list))
+        self.assertTrue(all(device.bus not in MV for device in env.evse_list))
         self.assertEqual(env.bess_list[0].bus, "bus_004_lv")
         self.assertEqual(env.pv_list[0].bus, "bus_005")
         self.assertEqual(env.bess_list[0].array_kw, [0])
@@ -30,12 +31,12 @@ class MVLVNetworkTest(unittest.TestCase):
         self.assertEqual(env.bess_list[0].soc, 0.5)
         for bus in env.current_bus_voltages_pu:
             env.dss.circuit.set_active_bus(bus)
-            nominal = 220 if bus.endswith("_lv") else 11000 / np.sqrt(3)
+            nominal = 11000 / np.sqrt(3) if bus in MV else 220
             self.assertAlmostEqual(env.dss.bus.kv_base * 1000, nominal)
             for phase, pu in env.current_bus_voltages_pu[bus].items():
                 self.assertAlmostEqual(pu * nominal, env.current_bus_snapshot.volts[bus][phase], places=6)
         for load in env.load_list:
-            self.assertEqual(load.id.removeprefix("Load_"), load.bus.removesuffix("_lv") + "_" + "abc"[load.phase_node - 1])
+            self.assertTrue(load.id.endswith(f"{load.bus}_{'abc'[load.phase_node - 1]}"))
             env.dss.circuit.set_active_element("Load." + load.id)
             self.assertAlmostEqual(sum(env.dss.cktelement.powers[::2]), load.array_kw[0], places=5)
         losses = sum(flow["p_flow_pu"] for flow in info["branch_measurements"]) * env.data["base_kva"]
@@ -45,22 +46,22 @@ class MVLVNetworkTest(unittest.TestCase):
         pv = sum(device.array_kw[0] for device in env.pv_list)
         self.assertAlmostEqual(-env.current_grid_kw + pv, demand + ev + losses, places=4)
 
-    def test_local_bill_includes_loads_evs_and_bess_but_excludes_remote_pv(self):
+    def test_node_bill_includes_its_loads_evs_bess_and_rooftop_pv_but_excludes_mv_pv(self):
+        buses = ["bus_004_lv"] + [f"bus_004_f{f}n{n}" for f in (1, 2) for n in (1, 2)]  # T4 meter: busbar + feeders
         reward = Reward(controllers={
-            "aggregator": {"buses": ["bus_004_lv"], "devices": {"bess": ["b1"]},
-                           "weights": {"node_cost": 1}},
+            "aggregator": {"buses": buses, "devices": {"bess": ["b1"]}, "weights": {"node_cost": 1},
+                           "parameters": {"node_cost": {"aggregate": True}}},  # settled once, as node_scope
             "device": {"devices": {"bess": ["b1"]}, "weights": {"device_cost": 1}},
         })
         env = MicrogridEnv(EnvironmentConfig(CASE, 1, start_step=15988, reward_function=reward))
         self.addCleanup(env.close)
         env.reset(seed=42)
-        _, value, _, _, info = env.step(Action(bess={"b1": TotalAction(0.02)}, pv={"pv1": TotalAction(0)}))
-        power = sum(d.array_kw[0] for d in env.load_list if d.bus == "bus_004_lv")
-        power += sum(d.array_kw[0] for d in env.evse_list if d.bus == "bus_004_lv")
-        power += env.bess_list[0].array_kw[0]
-        self.assertGreater(env.pv_list[0].array_kw[0], 0)
+        _, value, _, _, info = env.step(env.compose_actions(Action(bess={"b1": TotalAction(0.02)})))
+        power = sum(d.array_kw[0] for d in env.load_list + env.evse_list if d.bus in buses)
+        power += env.bess_list[0].array_kw[0] - sum(d.array_kw[0] for d in env.pv_list if d.bus in buses)
+        self.assertGreater(env.pv_list[0].array_kw[0], 0)  # the MV PV produces but is outside the node
         self.assertAlmostEqual(reward.get_costs(info["rewards"], "aggregator")["node"],
-                               power * env.grid.prices[0] * env.dt, places=5)
+                               power * (env.grid.prices[0] if power > 0 else env.grid.sell_prices[0]) * env.dt, places=5)
         self.assertAlmostEqual(reward.get_costs(info["rewards"], "device")["device"],
                                20 * env.grid.prices[0] * env.dt, places=5)
         self.assertEqual(value, -info["cost"])
