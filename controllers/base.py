@@ -53,6 +53,8 @@ class Config(SimpleNamespace):
 
     def __init__(self, path, settings=None):
         super().__init__(**(json.loads(Path(path).read_text(encoding="utf-8")) | deepcopy(settings or {})))
+        if hasattr(self, "objectives"):
+            self.objectives = tuple(self.objectives)
         if hasattr(self, "case_path"):
             self.case_path = str((ROOT / self.case_path).resolve())
 
@@ -68,7 +70,7 @@ class Config(SimpleNamespace):
 
     def output_path(self, trial, root=None):
         """results/<case>/<objective>/<controller>/<run>[/<architecture>]/seed_<seed>."""
-        folder = case_folder(self.case_path, root) / self.reward_term / self.controller_type / trial
+        folder = case_folder(self.case_path, root) / "_".join(self.objectives) / self.controller_type / trial
         if self.controller_type in ("sac", "td3", "ppo"):  # direct agents compare architectures; residual ones do not
             folder /= self.architecture
         return folder / f"seed_{self.seed}"

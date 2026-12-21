@@ -8,9 +8,9 @@
   "observation_timezone": "Europe/Zurich",
   "seed": 42,
   "case_path": "data/switzerland/5bus_v3/config.json",
-  "reward_term": "node_cost",
+  "objectives": ["economic"],
   "degradation": {"cycle_cost": 0.025, "calendar_cost": 0.00089, "calendar_soc": 0.5},
-  "objectives": {"weights": {"voltage": 1000.0, "unbalance": 100.0, "overload": 1000.0}, "vuf_max_pct": 2.0},
+  "objective_settings": {"weights": {"voltage": 1000.0, "unbalance": 100.0, "overload": 1000.0}, "vuf_max_pct": 2.0},
   "evaluation": {
     "replay": null,
     "output_root": "results/evaluations",

@@ -4,9 +4,11 @@ Each objective lists Torch reward terms with their weight in CHF per unit: node_
 LV side, cable losses included), throughput (kWh of cell throughput), soc_reserve (SoC above calendar_soc, per
 hour), voltage (pu.h outside the case band, summed over the node phases), unbalance (%.h of VUF above vuf_max_pct
 at the three-phase node buses) and branch_overload (unit.h of T4 LV loading above its rating, summed over phases).
-The Torch environment computes the terms; weights and limits live in the `objectives` block of config.json.
+The Torch environment computes the terms; weights and limits live in the `objective_settings` block of config.json.
 The numpy penalties recompute the same quantities from raw measurements (tools.verification.evaluate_controller, OpenDSS).
 """
+from itertools import combinations
+
 import numpy as np
 
 from .base import node_scope
@@ -14,13 +16,15 @@ from .normalization import ObservationScaling
 
 
 PER_STEP = ("soc_reserve", "voltage", "unbalance", "branch_overload")  # Torch terms per step: weight x dt
+TERMS = ("economic", "voltage", "unbalance", "overload")
+COMBINATIONS = tuple(terms for n in range(1, len(TERMS) + 1) for terms in combinations(TERMS, n))
 
 
 class Objectives:
     """Which terms each objective uses, with weights in CHF and the limits of each penalty."""
 
     def __init__(self, config, case, bess):
-        settings, limits = config.objectives, case.config["voltage_limits"]
+        settings, limits = config.objective_settings, case.config["voltage_limits"]
         scaling = ObservationScaling.from_case(case, bess["bus"])
         self.dt, self.bess, self.degradation = case.dt_h, bess, config.degradation
         self.v_min, self.v_max, self.vuf_max = limits["v_min_pu"], limits["v_max_pu"], settings["vuf_max_pct"]
@@ -38,17 +42,14 @@ class Objectives:
     def economic(self):
         return {"node_cost": 1.0} | self.wear()
 
-    def voltage(self):
-        return self.economic() | {"voltage": self.weights["voltage"]}
-
-    def unbalance(self):
-        return self.economic() | {"unbalance": self.weights["unbalance"]}
-
-    def overload(self):
-        return self.economic() | {"branch_overload": self.weights["overload"]}
+    def select(self, terms):
+        """Torch weights for a nonempty subset of E, V, U and O."""
+        result = self.economic() if "economic" in terms else {}
+        return result | {"branch_overload" if k == "overload" else k: self.weights[k]
+                         for k in terms if k != "economic"}
 
     def grid(self):
-        return self.voltage() | self.unbalance() | self.overload()
+        return self.select(TERMS)
 
     def limits(self):
         """Limits of the MPC LP."""

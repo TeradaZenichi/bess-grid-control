@@ -11,17 +11,17 @@ class ControllerConfigTest(unittest.TestCase):
         mpc = Config.controller("mpc")
         self.assertEqual(mpc.case_path, str(ROOT / "data/switzerland/5bus_v3/config.json"))
         config = SACConfig(
-            {"architecture": "gru", "reward_term": "feeder_cost", "seed": 17,
+            {"architecture": "gru", "objectives": ("voltage",), "seed": 17,
              "actor_lr": 0.001, "extra_features": ["branches"]}, {"history_steps": 4})
         trainer = SACTrainer(config)
         self.assertIs(trainer.config, config)
         self.assertEqual(mpc.case_path, trainer.config.case_path)
         self.assertEqual(mpc.mode, trainer.config.mode)
         self.assertEqual((config.controller_type, config.architecture, config.history_steps), ("sac", "gru", 4))
-        self.assertEqual((config.reward_term, config.seed, config.actor_lr), ("feeder_cost", 17, 0.001))
+        self.assertEqual((config.objectives, config.seed, config.actor_lr), (("voltage",), 17, 0.001))
         config.extra_features.append("grid")
         self.assertEqual(SACTrainer().config.architecture, "mlp")
-        self.assertEqual(SACTrainer().config.reward_term, "node_cost")
+        self.assertEqual(SACTrainer().config.objectives, ("economic",))
         self.assertEqual(Config.controller().extra_features, ["grid", "branches"])
 
     def test_architecture_changes_refresh_defaults_and_flatten(self):
@@ -38,15 +38,15 @@ class ControllerConfigTest(unittest.TestCase):
 
     def test_output_distinguishes_controller_objective_architecture_trial_and_seed(self):
         config = Config.controller("sac")
-        expected = ROOT / "results/switzerland_5bus_v3/node_cost/sac/trial_003/mlp/seed_42"
+        expected = ROOT / "results/switzerland_5bus_v3/economic/sac/trial_003/mlp/seed_42"
         self.assertEqual(config.output_path("trial_003"), expected)
-        for settings in ({"reward_term": "feeder_cost"},
+        for settings in ({"objectives": ("voltage",)},
                          {"architecture": "gru"}, {"seed": 17}, {"case_path": "data/other/config.json"}):
             self.assertNotEqual(Config.controller("sac", settings).output_path("trial_003"), expected)
         self.assertNotEqual(config.output_path("trial_004"), expected)
         mpc = Config.controller("mpc")
         self.assertEqual(mpc.output_path("simulation", root="custom"),
-                         Path("custom/switzerland_5bus_v3/node_cost/mpc/simulation/seed_42"))
+                         Path("custom/switzerland_5bus_v3/economic/mpc/simulation/seed_42"))
 
 
 if __name__ == "__main__":

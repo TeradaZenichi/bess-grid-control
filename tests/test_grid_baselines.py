@@ -1,5 +1,6 @@
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -9,6 +10,8 @@ from powerflow_torch_environment import MicrogridEnv, TensorAction, elements
 from controllers.base import shared_case
 from controllers import rules
 from controllers.mpc import grid
+from controllers.objectives import COMBINATIONS
+from tools.compare_grid import policy
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +92,26 @@ class GridPlanTest(unittest.TestCase):
 
     def solve(self, weights, **idle):
         return grid.plan(self.idle | idle, *self.prices, 50.0, BESS, 0.25, SETTINGS, self.model, weights, LIMITS, cache={})
+
+    def test_mpc_matrix(self):
+        case = shared_case(ROOT / "data/switzerland/5bus_v3/config.json")
+        self.prices[0][0] = .8
+        with patch.object(grid, "EdgeMPC") as edge:
+            policy("mpc_economic", case, case.bess[0].config, None)
+            edge.assert_not_called()
+            for terms in COMBINATIONS:
+                code = "_".join(terms)
+                if code == "economic":
+                    continue
+                with self.subTest(code=code):
+                    policy("mpc_" + code, case, case.bess[0].config, None)
+                    weights = edge.call_args.args[2]
+                    self.assertEqual(set(weights), set(terms) | {"economic"})
+                    p, q = self.solve(weights).T
+                    if "economic" in terms:
+                        self.assertLess(p.sum(), -1.)
+                    else:
+                        np.testing.assert_allclose([p, q], 0., atol=1e-6)
 
     def test_without_grid_terms_the_phases_stay_balanced(self):
         p, q = self.solve({}).T

@@ -6,12 +6,15 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+import pandas as pd
 import torch
+from types import SimpleNamespace
 from optuna.trial import FixedTrial
 
 from controllers import mpc, ppo, residual_ppo, residual_td3, td3
 from controllers.base import Config as BaseConfig, shared_case
 from controllers.episodes import split_episodes
+from controllers.sac.node_cost import past_bill
 import tools.compare_grid as compare_grid
 
 
@@ -19,13 +22,29 @@ SHORT = {"num_envs": 2, "num_training_episodes": 2, "cpu_threads": 1, "batch_siz
 SETTINGS = {td3: {"warmup_steps": 1, "learning_starts": 2, "update_every": 1, "policy_delay": 2},
             ppo: {"rollout_steps": 2, "epochs": 2}}
 CASES = (  # package, algorithm settings, objective settings
-    (td3, td3, {"reward_term": "node_cost"}), (td3, td3, {"reward_term": "unbalance", "architecture": "gru"}),
-    (ppo, ppo, {"reward_term": "node_cost"}), (ppo, ppo, {"reward_term": "unbalance", "architecture": "gru"}),
+    (td3, td3, {"objectives": ("overload",)}), (ppo, ppo, {"objectives": ("voltage", "unbalance")}),
+    (td3, td3, {"objectives": ("economic",)}), (td3, td3, {"objectives": ("economic", "unbalance"), "architecture": "gru"}),
+    (ppo, ppo, {"objectives": ("economic",)}), (ppo, ppo, {"objectives": ("economic", "unbalance"), "architecture": "gru"}),
     (residual_td3, td3, {"variant": "cmdp"}), (residual_ppo, ppo, {"variant": "cmdp"}),
 )
 
 
 class AlgorithmTest(unittest.TestCase):
+    def test_past_bill_uses_only_previous_training_days(self):
+        case = SimpleNamespace(timestamps=pd.date_range("2023-01-01", periods=5, freq="D", tz="UTC"),
+                               prices=np.ones((5, 2)))
+        with patch("controllers.mpc.replay.node_load", return_value=np.array([2., 90., 4., 6., 80.])):
+            values = past_bill(case, {}, [0, 2, 3], SimpleNamespace(bill=lambda load, *_: load), "UTC")
+        np.testing.assert_allclose(values, [0, 2, 2, 3, 4])
+
+    def test_td3_reflects_only_exploration_noise(self):
+        trainer = td3.trainer(SHORT | dict(small_init=True, reflect_noise=True))
+        trainer.prepare()
+        noisy = torch.tensor([-1.2, 0., 1.3])
+        torch.testing.assert_close(trainer.actor.bound(noisy), torch.tensor([-.8, 0., .7]))
+        torch.testing.assert_close(trainer.target_actor.bound(noisy), noisy.clamp(-1, 1))
+        self.assertLessEqual(trainer.actor.network[-1].weight.abs().max().item(), .001)
+
     def test_td3_target_starts_at_residual_actor(self):
         trainer = residual_td3.trainer(SHORT)
         trainer.prepare()
@@ -53,6 +72,9 @@ class AlgorithmTest(unittest.TestCase):
                     result = trainer.train()
                     rows = [json.loads(line) for line in (Path(result["output_path"]) / "training.jsonl").read_text().splitlines()]
                     self.assertEqual(result["status"], "trained")
+                    if objective.get("objectives") == ("economic",):
+                        month = result["evaluation"]["monthly"][0]
+                        self.assertAlmostEqual(month["bill_chf"] + month["wear_chf"], month["raw_cost"])
                     counts = tuple(rows[-1][key] for key in ("total_steps", "total_updates", "critic_updates", "actor_updates"))
                     self.assertEqual(counts, (6, 2, 6, 6) if algorithm is ppo else (6, 5, 5, 2))
                     self.assertEqual(sum(row["updates"] for row in rows), counts[1])

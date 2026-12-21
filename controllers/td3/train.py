@@ -9,7 +9,7 @@ from torch.optim.swa_utils import get_ema_multi_avg_fn
 from . import Config
 from .networks import Actor
 from ..sac.actions import ActivePowerActions
-from ..sac.networks import Critic
+from ..sac.networks import Critic, encode
 from ..sac.train import SACTrainer
 
 
@@ -33,6 +33,7 @@ class TD3Trainer(SACTrainer):
         self.critic.to(self.device)
         self.target = deepcopy(self.critic).requires_grad_(False)
         self.target_actor = deepcopy(self.actor).requires_grad_(False)
+        self.target_actor.reflect_noise = False
         self.optimizer = SimpleNamespace(
             actor=torch.optim.Adam(self.actor.parameters(), lr=self.config.actor_lr),
             critic=torch.optim.Adam(self.critic.parameters(), lr=self.config.critic_lr),
@@ -69,7 +70,11 @@ class TD3Trainer(SACTrainer):
         # Delayed actor update and target moves
         if self.critic_updates % config.policy_delay == 0:
             self.critic.requires_grad_(False)
-            actor_loss = -self.critic.q1(batch["state"], self.actor(batch["state"])).mean()
+            z = encode(self.actor.network, batch["state"])
+            action = self.actor.project(batch["state"], z.tanh())
+            actor_loss = -self.critic.q1(batch["state"], action).mean()
+            if getattr(config, "logit_penalty", 0):
+                actor_loss += config.logit_penalty * (z.abs() - 2).relu().square().mean()
             self.optimizer.actor.zero_grad()
             actor_loss.backward()
             self.optimizer.actor.step()

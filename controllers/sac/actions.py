@@ -33,6 +33,7 @@ class ActivePowerActions:
     def __init__(self, bess, base_kva, config):
         self.bess = SimpleNamespace(**bess)
         self.history_steps = config.history_steps
+        self.zero_centered = getattr(config, "zero_centered", False)
         self.dt = getattr(config, "dt_h", None)
         self.charge = min(self.bess.p_charge_max_kw, self.bess.s_max_kva)
         self.discharge = min(self.bess.p_discharge_max_kw, self.bess.s_max_kva)
@@ -50,4 +51,6 @@ class ActivePowerActions:
         b = self.bess
         lo = -((soc - b.soc_min_frac) * b.e_cap_kwh * b.eta_discharge / self.dt).clip(0, self.discharge)
         hi = ((b.soc_max_frac - soc) * b.e_cap_kwh / (self.dt * b.eta_charge)).clip(0, self.charge)
+        if self.zero_centered:
+            return action * hi.where(action >= 0, -lo) / self.rating
         return (lo + (action + 1) * (hi - lo) / 2) / self.rating

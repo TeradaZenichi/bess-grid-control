@@ -13,7 +13,7 @@ from ..sac import FOLDER as SAC_FOLDER, Config as SACConfig, policy as sac_polic
 
 class Config(SACConfig):
     def __init__(self, settings=None, architecture_settings=None):
-        common = ControllerConfig.controller("residual_sac", {"reward_term": "unbalance"} | (settings or {}))
+        common = ControllerConfig.controller("residual_sac", {"objectives": ("unbalance",)} | (settings or {}))
         ControllerConfig.__init__(self, SAC_FOLDER / "architectures" / common.architecture / "config.json",
                                   vars(common) | (architecture_settings or {}))
 

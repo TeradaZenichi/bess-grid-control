@@ -1,4 +1,4 @@
-"""Direct SAC: the actor sets the per-phase BESS power itself; one specialist per objective (reward_term).
+"""Direct SAC: the actor sets the per-phase BESS power itself; economic or per-phase dispatch.
 
 API: Config(settings), trainer(settings), main(optuna, study) and policy(path) -> act(measurements) -> (lanes, 3, 2)
 kW/kvar per phase.
@@ -36,23 +36,20 @@ class Config(ControllerConfig):
 
 
 def trainer(settings=None):
-    """SAC trainer of the configured reward term: its specialist, or the generic trainer."""
-    from .all import AllSAC
+    """Economic dispatch or per-phase grid control."""
     from .node_cost import NodeCostSAC
-    from .train import SACTrainer
     from .unbalance import UnbalanceSAC
     config = Config(settings)
-    specialists = {"node_cost": NodeCostSAC, "unbalance": UnbalanceSAC, "all": AllSAC}
-    return specialists.get(config.reward_term, SACTrainer)(config)
+    return NodeCostSAC(config) if config.objectives == ("economic",) else UnbalanceSAC(config)
 
 
-def main(optuna=False, study=STUDY):
+def main(optuna=False, study=STUDY, settings=None):
     """One training run, or a worker of the Optuna study `study` (start the first terminal, wait for the training
     bar, then the others)."""
     if optuna:
         from .hpo import optimize
-        return optimize(Config(), trainer, study)
-    return trainer().train()
+        return optimize(Config(settings), lambda: trainer(settings), study)
+    return trainer(settings).train()
 
 
 def policy(path, factory=trainer):
@@ -60,7 +57,13 @@ def policy(path, factory=trainer):
     import torch
     from .torch_collection import stack_states
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    specialist = factory(checkpoint["settings"])
+    settings = checkpoint["settings"]
+    if "reward_term" in settings:  # checkpoints saved before tuple objectives
+        from ..objectives import TERMS
+        name = settings.pop("reward_term")
+        settings["objective_settings"] = settings["objectives"]
+        settings["objectives"] = {"node_cost": ("economic",), "all": TERMS}.get(name, tuple(name.split("_")))
+    specialist = factory(settings)
     _, _, scopes = specialist.prepare()
     specialist.actor.load_state_dict(checkpoint["actor"])
     specialist.actor.eval()

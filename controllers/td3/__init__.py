@@ -20,23 +20,20 @@ class Config(SACConfig):
 
 
 def trainer(settings=None):
-    """TD3 trainer of the configured reward term: its specialist, or the generic trainer."""
-    from .all import AllTD3
+    """Economic dispatch or per-phase grid control."""
     from .node_cost import NodeCostTD3
-    from .train import TD3Trainer
     from .unbalance import UnbalanceTD3
     config = Config(settings)
-    specialists = {"node_cost": NodeCostTD3, "unbalance": UnbalanceTD3, "all": AllTD3}
-    return specialists.get(config.reward_term, TD3Trainer)(config)
+    return NodeCostTD3(config) if config.objectives == ("economic",) else UnbalanceTD3(config)
 
 
-def main(optuna=False, study=STUDY):
+def main(optuna=False, study=STUDY, settings=None):
     """One training run, or a worker of the Optuna study `study` (start the first terminal, wait for the training
     bar, then the others)."""
     if optuna:
         from ..sac.hpo import optimize
-        return optimize(Config(), trainer, study)
-    return trainer().train()
+        return optimize(Config(settings), lambda: trainer(settings), study)
+    return trainer(settings).train()
 
 
 def policy(path):

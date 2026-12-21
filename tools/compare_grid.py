@@ -24,7 +24,7 @@ from controllers.episodes import split_episodes
 from controllers.mpc.grid import GridView
 from controllers.mpc.replay import MeterForecast
 from controllers.normalization import ObservationScaling
-from controllers.objectives import Objectives
+from controllers.objectives import COMBINATIONS, Objectives
 from controllers.sac.train import terminal_settlement
 from tools.baselines import BASELINES
 
@@ -37,7 +37,9 @@ PHASE_SPREAD_KVA = 4.6
 # A phase whose executed P or Q differs from the request by more than this (kW, kvar) was limited by the
 # environment (rating, power or energy limits); smaller differences are numerical rounding.
 SATURATION_KW = 1e-6
-CONTROLLERS = (*BASELINES, "mpc+volt_var_watt", "mpc+phase_balance")
+CONTROLLERS = (*BASELINES, "mpc_economic_voltage", "mpc_economic_unbalance", "mpc_economic_overload",
+               "mpc_economic_voltage_unbalance", "mpc_economic_voltage_unbalance_overload",
+               "mpc+volt_var_watt", "mpc+phase_balance")
 # Trained agents by the first part of their name: residual ones live in unbalance/<type>/<run>/seed_<n>,
 # direct ones in <objective>/<type>/<run>/<architecture>/seed_<n> and are named <type>/<objective>/<run>.
 LEARNED = {"sac": sac, "td3": td3, "ppo": ppo, "residual_sac": residual_sac, "residual_td3": residual_td3,
@@ -83,6 +85,8 @@ def policy(name, case, bess, scaling):
             command[..., 1] += rule[..., 1]
             return command
         return combined
+    if name.startswith("mpc_") and name != "mpc_perfect":
+        return mpc.policy(case, bess, objectives=tuple(name[4:].split("_")))
     return BASELINES[name](case, bess, scaling)
 
 
@@ -209,8 +213,11 @@ def main(names=CONTROLLERS):
     output.mkdir(parents=True)
     frame.to_csv(output / "windows.csv", index=False)
     w = Objectives(config, case, bess).weights
-    summary["combined_cost"] = (summary.cost + w["voltage"] * summary.voltage_excess_pu_h
-                                + w["unbalance"] * summary.vuf_excess_pct_h + w["overload"] * summary.overload_frac_h)
+    costs = dict(economic=summary.cost, voltage=w["voltage"] * summary.voltage_excess_pu_h,
+                 unbalance=w["unbalance"] * summary.vuf_excess_pct_h, overload=w["overload"] * summary.overload_frac_h)
+    for terms in COMBINATIONS:
+        summary["cost_" + "_".join(terms)] = sum(costs[k] for k in terms)
+    summary["combined_cost"] = summary.cost_economic_voltage_unbalance_overload
     summary.to_csv(output / "summary.csv")
     seeds = summary[summary.index.str.contains(r"/seed_\d+$")].copy()
     if not seeds.empty:

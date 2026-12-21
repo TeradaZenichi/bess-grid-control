@@ -54,6 +54,9 @@ class SACNetworksTest(unittest.TestCase):
             self.assertTrue(torch.isfinite(log_prob).all())
             high.sum().backward()
             self.assertTrue((u.grad > 0).all())
+            policy.actor.power_actions.zero_centered = True
+            for value, expected in [(-u, low), (u, high), (u * 0, soc * 0)]:
+                torch.testing.assert_close(policy.actor.project(obs, value).flatten() * 40, expected)
 
     def test_optimizer_groups_and_positive_learnable_alpha_reset_with_networks(self):
         trainer = SACTrainer()

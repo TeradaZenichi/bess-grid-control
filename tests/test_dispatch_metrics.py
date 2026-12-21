@@ -88,7 +88,7 @@ class ResidualCommandTest(unittest.TestCase):
 
 class EvaluateDispatchTest(unittest.TestCase):
     def test_sac_and_comparison_settle_the_executed_transformer_power(self):
-        agent = trainer({"reward_term": "node_cost"})
+        agent = trainer({"objectives": ("economic",)})
         _, _, scopes = agent.prepare()
         c = agent.COLLECTOR(agent, 1, scopes)
         window = dict(split_episodes(CASE)[1][5], episode_steps=2)
@@ -106,7 +106,7 @@ class EvaluateDispatchTest(unittest.TestCase):
         self.assertAlmostEqual(row["cost"], cost)
 
     def test_history_subtracts_executed_power_after_clipping(self):
-        agent = trainer({"reward_term": "node_cost"})
+        agent = trainer({"objectives": ("economic",)})
         _, _, scopes = agent.prepare()
         c = agent.COLLECTOR(agent, 1, scopes)
         c.reset({0: dict(split_episodes(CASE)[1][0], episode_steps=3)}, full=True)

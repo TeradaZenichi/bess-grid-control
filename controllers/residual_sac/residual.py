@@ -32,9 +32,7 @@ class ResidualSAC(SACTrainer):
         return f"{self.config.variant}_{super().run_name()}"
 
     def objective(self):
-        terms = self.objectives.unbalance()
-        del terms["node_cost"]  # the MPC sets the net power; the extra losses are priced by loss_cost
-        return terms
+        return self.objectives.select(("unbalance",)) | self.objectives.wear()
 
     def reward(self, collector, rewards, before, after, ended):
         return (rewards - self.loss_cost(collector, before, after)) * self.REWARD_SCALE

@@ -20,23 +20,20 @@ class Config(SACConfig):
 
 
 def trainer(settings=None):
-    """PPO trainer of the configured reward term: its specialist, or the generic trainer."""
-    from .all import AllPPO
+    """Economic dispatch or per-phase grid control."""
     from .node_cost import NodeCostPPO
-    from .train import PPOTrainer
     from .unbalance import UnbalancePPO
     config = Config(settings)
-    specialists = {"node_cost": NodeCostPPO, "unbalance": UnbalancePPO, "all": AllPPO}
-    return specialists.get(config.reward_term, PPOTrainer)(config)
+    return NodeCostPPO(config) if config.objectives == ("economic",) else UnbalancePPO(config)
 
 
-def main(optuna=False, study=STUDY):
+def main(optuna=False, study=STUDY, settings=None):
     """One training run, or a worker of the Optuna study `study` (start the first terminal, wait for the training
     bar, then the others)."""
     if optuna:
         from ..sac.hpo import optimize
-        return optimize(Config(), trainer, study)
-    return trainer().train()
+        return optimize(Config(settings), lambda: trainer(settings), study)
+    return trainer(settings).train()
 
 
 def policy(path):

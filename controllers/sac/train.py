@@ -74,7 +74,7 @@ class SACTrainer:
 
     def objective(self):
         """Reward terms {term: CHF per unit} of the specialist (controllers.objectives)."""
-        return {self.config.reward_term: 1.0} | self.objectives.wear()
+        return self.objectives.select(self.config.objectives)
 
     def scopes(self):
         """Reward scopes of the Torch environment."""
@@ -152,6 +152,7 @@ class SACTrainer:
                   "input_size": input_size, "action_size": action_size, "num_envs": len(queues),
                   "replay_memory_bytes": self.replay.memory_bytes, "settings": deepcopy(vars(config)),
                   "trial": trial, "output_path": str(output), "checkpoint": str(self.checkpoint) if self.best else None}
+        result["settings"]["objectives"] = list(config.objectives)
         (output / "initialization.json").write_text(json.dumps(result, indent=2, allow_nan=False), encoding="utf-8")
         return result
 
@@ -287,6 +288,7 @@ class SACTrainer:
         validator = self.validator
         states = validator.reset(dict(enumerate(self.validation)), full=True)
         reward_sums = [0.0] * len(self.validation)
+        bill = torch.zeros(len(self.validation), device=self.device, dtype=torch.float64)
         steps = [0] * len(self.validation)
         with tqdm(total=sum(window["episode_steps"] for window in self.validation), desc="Validation",
                   unit="step", position=2, leave=False) as progress:
@@ -300,6 +302,8 @@ class SACTrainer:
                     if terminated or truncated:
                         del states[lane]
                 progress.update(len(ids))
+                if self.config.objectives == ("economic",):
+                    bill[ids] -= validator.terms["node_cost"][ids]
 
         soc = validator.env.observe().bess_soc[:, validator.target].tolist()
         monthly = []
@@ -308,6 +312,8 @@ class SACTrainer:
                    "mean_reward": reward_sums[lane] / steps[lane]}
             buy, sell = self.case.prices[window["start_step"] + steps[lane] - 1]
             settlement = float(self.settlement(soc[lane], buy, sell))
+            if self.config.objectives == ("economic",):
+                row.update(bill_chf=float(bill[lane]), wear_chf=-reward_sums[lane] - float(bill[lane]))
             row.update(raw_cost=-reward_sums[lane], terminal_energy_cost=settlement,
                        adjusted_cost=settlement - reward_sums[lane],
                        soc_initial=self.bess["soc_init_frac"], soc_final=soc[lane])

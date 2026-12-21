@@ -229,11 +229,14 @@ def plan(idle, buy, sell, energy, bess, dt, settings, model, weights, limits, ca
     cycle, epsilon = wear["cycle_cost"] / 2 * dt, 1e-4 * dt
     for name in ("pp", "pn", "qp", "qn", "split"):
         cost[lay.column(name, steps[:, None], np.arange(3))] = epsilon
-    cost[lay.column("charge", steps)] = cycle * bess["eta_charge"]
-    cost[lay.column("discharge", steps)] = cycle / bess["eta_discharge"]
-    cost[lay.column("imported", steps)], cost[lay.column("exported", steps)] = buy * dt, -sell * dt
-    cost[lay.column("excess", steps)] = wear["calendar_cost"] * dt
-    cost[lay.column("stored", n - 1)] = -settings["terminal_price"]
+    if weights.get("economic", True):
+        cost[lay.column("charge", steps)] = cycle * bess["eta_charge"]
+        cost[lay.column("discharge", steps)] = cycle / bess["eta_discharge"]
+        cost[lay.column("imported", steps)], cost[lay.column("exported", steps)] = buy * dt, -sell * dt
+        cost[lay.column("excess", steps)] = wear["calendar_cost"] * dt
+        cost[lay.column("stored", n - 1)] = -settings["terminal_price"]
+    else:
+        cost[lay.column("charge", steps)] = cost[lay.column("discharge", steps)] = epsilon
     b_eq = np.zeros(a_eq.shape[0])
     b_eq[1::3], b_eq[2] = idle["load"], energy
     b_ub = [np.full((n, 1), wear["calendar_soc"] * bess["e_cap_kwh"]), np.full((n, 3 * (SIDES + 2)), bess["s_max_kva"] / 3)]
