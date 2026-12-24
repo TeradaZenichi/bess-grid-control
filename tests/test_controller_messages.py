@@ -84,6 +84,16 @@ class ControllerMessagesTest(unittest.TestCase):
             self.assertAlmostEqual(policy.report(info)["violation_kw"], 30)
             policy.set_limits(None)
 
+    def test_windows_come_before_the_loss_margin(self):
+        """Below the margin the MPC recharges it; a window that forbids charging is kept instead."""
+        for firm in (False, True):
+            mpc = NodeCostMPC(BESS).mpc
+            mpc.margin = .25
+            power = lambda: mpc.act([0], [.1], np.full((1, 96), 20.))[0, :, 0].sum()
+            self.assertAlmostEqual(power(), .25 / .95 / .25)
+            mpc.set_limits(dict(start=mpc.case.timestamps[0], steps=4, p_min_kw=-5 * (not firm), p_max_kw=0, id="w"), firm=firm)
+            self.assertAlmostEqual(power(), 0)
+
     def test_three_steps(self):
         """No message, a one-step window acknowledged and reported, then the expired window."""
         policy, env = NodeCostMPC(BESS), NamedEnvironment(TorchEnv(CASE))

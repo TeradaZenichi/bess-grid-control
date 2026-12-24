@@ -11,7 +11,7 @@ import torch
 from types import SimpleNamespace
 from optuna.trial import FixedTrial
 
-from controllers import mpc, ppo, residual_ppo, residual_td3, td3
+from controllers import hold_ppo, hold_td3, mpc, ppo, residual_ppo, residual_td3, td3
 from controllers.base import Config as BaseConfig, shared_case
 from controllers.episodes import split_episodes
 from controllers.sac.node_cost import past_bill
@@ -26,6 +26,8 @@ CASES = (  # package, algorithm settings, objective settings
     (td3, td3, {"objectives": ("economic",)}), (td3, td3, {"objectives": ("economic", "unbalance"), "architecture": "gru"}),
     (ppo, ppo, {"objectives": ("economic",)}), (ppo, ppo, {"objectives": ("economic", "unbalance"), "architecture": "gru"}),
     (residual_td3, td3, {"variant": "cmdp"}), (residual_ppo, ppo, {"variant": "cmdp"}),
+    (residual_ppo, ppo, {"variant": "residual", "architecture": "gru"}),
+    (hold_td3, td3, {}), (hold_ppo, ppo, {"objectives": ("voltage",)}),
 )
 
 
@@ -52,10 +54,10 @@ class AlgorithmTest(unittest.TestCase):
 
     def test_td3_search_includes_actor_lr(self):
         trainer = td3.trainer(SHORT)
-        trial = FixedTrial(dict(actor_lr=.0007, critic_lr=.0004, one_minus_gamma=.001, replay_buffer_size=20000))
+        trial = FixedTrial(dict(actor_lr=.0007, critic_lr=.0004, one_minus_gamma=.001, replay_buffer_size=20000, hidden_size=128))
         with patch.object(trainer, "train", return_value={"score": 1}), patch.object(FixedTrial, "study", create=True):
             trainer.hpo(trial)
-        self.assertEqual(trainer.config.actor_lr, .0007)
+        self.assertEqual((trainer.config.actor_lr, trainer.config.hidden_sizes), (.0007, [128, 128]))
 
     def test_short_training_saves_a_policy_that_compare_grid_runs(self):
         config = mpc.Config()

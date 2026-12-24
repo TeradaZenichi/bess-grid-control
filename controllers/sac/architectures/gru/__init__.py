@@ -6,6 +6,10 @@ from torch import nn
 class GRU(nn.Module):
     flatten = False
 
+    @staticmethod
+    def hpo(trial):
+        return {"hidden_size": trial.suggest_categorical("hidden_size", [64, 128, 256])}
+
     def __init__(self, input_size, output_size, config):
         super().__init__()
         self.cell = nn.GRUCell(input_size, config.hidden_size)

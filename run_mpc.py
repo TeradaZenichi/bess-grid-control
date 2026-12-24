@@ -4,7 +4,7 @@ Plan only, nothing implemented yet; parts are done one at a time.
 """
 # Part 1 - constants (no arguments):
 #   STAGE = "validation" or "test" (compare_grid WINDOWS)
-#   NAMES = the BASELINES of tools/baselines.py plus "mpc+volt_var_watt", "mpc+phase_balance"
+#   NAMES = CONTROLLERS of tools/compare_grid.py (rules, economic MPC, edge MPCs mpc_economic_*, combinations)
 #
 # Part 2 - claim one name per process:
 #   take the first name of NAMES without a result folder and create that folder at once,
@@ -15,7 +15,7 @@ Plan only, nothing implemented yet; parts are done one at a time.
 #   under results/<case>/grid/comparisons/<STAGE>/<name>/.
 #
 # Part 4 - check before the learned agents:
-#   voltage budget of the residual CMDP on 5bus_v3 (economic MPC excess on the training blocks).
+#   voltage budget of the residual CMDP on 5bus_v3 (excess of mpc_economic_voltage_unbalance on the training blocks).
 #
 # Part 5 - pack:
 #   when every name has a result, one .tgz of results/<case>/grid/comparisons/<STAGE>/ to bring back.

@@ -18,7 +18,7 @@ import pandas as pd
 import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
-from controllers import mpc, ppo, residual_ppo, residual_sac, residual_td3, sac, td3
+from controllers import hold_ppo, hold_sac, hold_td3, mpc, ppo, residual_ppo, residual_sac, residual_td3, sac, td3
 from controllers.base import case_folder, shared_case
 from controllers.episodes import split_episodes
 from controllers.mpc.grid import GridView
@@ -43,7 +43,7 @@ CONTROLLERS = (*BASELINES, "mpc_economic_voltage", "mpc_economic_unbalance", "mp
 # Trained agents by the first part of their name: residual ones live in unbalance/<type>/<run>/seed_<n>,
 # direct ones in <objective>/<type>/<run>/<architecture>/seed_<n> and are named <type>/<objective>/<run>.
 LEARNED = {"sac": sac, "td3": td3, "ppo": ppo, "residual_sac": residual_sac, "residual_td3": residual_td3,
-           "residual_ppo": residual_ppo}
+           "residual_ppo": residual_ppo, "hold_sac": hold_sac, "hold_td3": hold_td3, "hold_ppo": hold_ppo}
 
 
 def checkpoint_folder(name, root):

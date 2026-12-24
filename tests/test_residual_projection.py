@@ -8,6 +8,7 @@ from scipy.optimize import minimize
 import torch
 
 from controllers.residual_sac.collector import radial
+from controllers.residual_sac.residual import loss_margin
 from tests.dykstra import project
 from tests.test_controller_messages import BESS as CONFIG
 
@@ -65,6 +66,25 @@ class ProjectionTest(unittest.TestCase):
         command = radial(actions, base, soc, bess, .25)
         check_dispatch(bess, soc, base, command)
         torch.testing.assert_close(project(command, base, soc, bess, .25), command, rtol=0, atol=1e-6)
+
+    def test_margin_covers_any_correction(self):
+        """With the margin above the minimum SoC no action is limited by energy, and one action needs all of it."""
+        rng, count = np.random.default_rng(0), 100000
+        actions = torch.tensor(rng.uniform(-1, 1, (count, 5)))
+        actions[::2] = actions[::2].sign()
+        actions[0] = torch.tensor([0., -1, 1, 1, 1])
+        for changes in ({}, {"inverter_efficiency": .995}):  # the largest loss at a = 1 and below it
+            bess, margin = battery(**changes), loss_margin(CONFIG | changes, .25)
+            base = torch.tensor(rng.uniform(-40, 40, count))
+            base[:count // 2] = 0
+            energy = margin - .25 * (base.relu() * .95 - (-base).relu() / .95)  # stored energy so the plan ends at the margin
+            command = radial(actions, base, (.1 + energy / CONFIG["e_cap_kwh"])[:, None], bess, .25)
+            free = radial(actions, base, torch.ones(count, 1, dtype=torch.float64), bess, .25)
+            torch.testing.assert_close(command, free, rtol=0, atol=1e-9)
+            p, q = free.unbind(-1)
+            loss = bess.transfer_loss * torch.minimum(p.relu().sum(1), (-p).relu().sum(1)) + bess._q_loss(q, bess.rating[:, None])
+            self.assertLessEqual(loss.max().item() * .25, margin + 1e-9)
+            self.assertGreater(loss.max().item() * .25, .97 * margin)
 
     def test_redistribute_and_preserve_feasible_command(self):
         command = torch.tensor([[[-14., 0], [-4, 0], [-2, 0]], [[3., 2], [-3, 1], [0, -4]]], dtype=torch.float64)

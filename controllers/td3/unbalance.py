@@ -1,7 +1,7 @@
-"""TD3 specialist that keeps the node unbalance below its limit at the lowest node cost (objective of UnbalanceSAC)."""
+"""TD3 for any objective with a grid penalty (hooks of UnbalanceSAC)."""
 from .train import TD3Trainer
 from ..sac.unbalance import UnbalanceSAC
 
 
 class UnbalanceTD3(UnbalanceSAC, TD3Trainer):
-    """Node cost plus the VUF penalty of controllers.objectives; per-phase P and Q."""
+    """Terms of config.objectives (controllers.objectives); per-phase P and Q."""

@@ -27,13 +27,18 @@ def volt_var_watt(voltage, bess):
     return np.stack((p.clip(-room, room), q), axis=-1)
 
 
+def hold_power(soc, bess):
+    """soc: (lanes,). Balanced net power (kW) that keeps the charge near SOC_TARGET."""
+    return ((SOC_TARGET - soc) * bess["e_cap_kwh"] / SOC_HOURS).clip(-bess["p_discharge_max_kw"], bess["p_charge_max_kw"])
+
+
 def phase_balance(load, soc, bess):
     """load: (lanes, 3, 2) node import per phase without the BESS (kW, kvar); soc: (lanes,).
 
     Zero-sum per-phase P and Q that make the three meter phases equal, scaled into the phase
     rating (Weckx & Driesen 2015, IEEE TSTE), plus a balanced SoC-holding power.
     """
-    hold = ((SOC_TARGET - soc) * bess["e_cap_kwh"] / SOC_HOURS).clip(-bess["p_discharge_max_kw"], bess["p_charge_max_kw"])
+    hold = hold_power(soc, bess)
     p = load[..., 0].mean(axis=1, keepdims=True) - load[..., 0]  # import after = load + p
     q = load[..., 1] - load[..., 1].mean(axis=1, keepdims=True)  # import after = load - q
     size = np.hypot(p, q).max(axis=1, keepdims=True)

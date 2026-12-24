@@ -2,7 +2,7 @@
 MPC (per-phase LP with linearized grid terms, measuring only the node edge).
 
 API: Config(settings) and policy(case, bess, objectives, perfect) -> act(measurements) -> (lanes, 3, 2) kW/kvar per phase.
-Results: results/<case>/<objective>/comparisons/ (tools.compare_grid). Files: economic.py, grid.py, node_cost.py,
+Results: results/<case>/<objective>/comparisons/ (tools.compare_grid). Files: economic.py, grid.py, balance.py, node_cost.py,
 flexibility.py, forecast.py, replay.py; tools/ holds the named-observation adapter and the forecast selection.
 """
 from pathlib import Path

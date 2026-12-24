@@ -29,7 +29,7 @@ def _case(path):
     return load_case(path)
 
 
-CACHE_VERSION = "v3"  # T4 meter and independent training windows
+CACHE_VERSION = "v4"  # one-minute EV reading before the action (v3: a full car read as charging at full power)
 
 
 def cache_folder(case_path):
@@ -71,6 +71,6 @@ class Config(SimpleNamespace):
     def output_path(self, trial, root=None):
         """results/<case>/<objective>/<controller>/<run>[/<architecture>]/seed_<seed>."""
         folder = case_folder(self.case_path, root) / "_".join(self.objectives) / self.controller_type / trial
-        if self.controller_type in ("sac", "td3", "ppo"):  # direct agents compare architectures; residual ones do not
+        if self.controller_type.split("_")[0] in ("sac", "td3", "ppo", "hold"):  # direct agents compare architectures; residual ones do not
             folder /= self.architecture
         return folder / f"seed_{self.seed}"

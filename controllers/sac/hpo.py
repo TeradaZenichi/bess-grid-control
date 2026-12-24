@@ -1,10 +1,8 @@
 """Optuna study shared by the SAC trainers: start the first terminal, wait for the training bar, then the others."""
 import optuna
+from optuna.study import MaxTrialsCallback
 
 from ..base import case_folder
-
-
-HOURS = 10
 
 
 def optimize(config, factory, name):
@@ -15,5 +13,5 @@ def optimize(config, factory, name):
         study_name=name, storage=f"sqlite:///{(folder / f'{name}.db').as_posix()}", load_if_exists=True,
         direction="maximize", sampler=optuna.samplers.TPESampler(constant_liar=True),
         pruner=optuna.pruners.HyperbandPruner(min_resource=15, max_resource=config.num_training_episodes))
-    study.optimize(lambda trial: factory().hpo(trial), timeout=HOURS * 3600)
+    study.optimize(lambda trial: factory().hpo(trial), callbacks=[MaxTrialsCallback(config.trials, None)])  # all workers together
     return study

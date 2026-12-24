@@ -3,7 +3,7 @@
 Plan only, nothing implemented yet; parts are done one at a time. Each stage calls sac.main().
 """
 # Part 1 - constants (no arguments):
-#   OBJECTIVE = "node_cost" (E, B1), "unbalance" (E+U) or "all" (E+V+U+O)
+#   OBJECTIVES = ("economic",) (E, B1), ("economic", "unbalance") (E+U) or controllers.objectives.TERMS (E+V+U+O)
 #   STAGE = "optuna", "seeds" or "test"
 #   STUDY = name of the Optuna study (new name whenever the search space in SACTrainer.hpo changes)
 #
@@ -20,4 +20,4 @@ Plan only, nothing implemented yet; parts are done one at a time. Each stage cal
 # Part 5 - pack:
 #   one .tgz of the study folder (optuna DB, seeds, comparison) to bring back.
 #
-# Open: Optuna only for node_cost (and unbalance as a negative result?); does "all" enter J1?
+# Open: Optuna only for E (and E+U as a negative result?); does E+V+U+O enter J1?

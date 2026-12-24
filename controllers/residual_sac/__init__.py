@@ -26,13 +26,13 @@ def trainer(settings=None):
     return {"residual": ResidualSAC, "fixed": FixedResidualSAC, "cmdp": ConstrainedResidualSAC}[config.variant](config)
 
 
-def main(optuna=False, study=None):
+def main(optuna=False, study=None, settings=None):
     """One training run of config.variant, or a worker of its Optuna study (default name <variant>_radial_v1)."""
     if optuna:
         from ..sac.hpo import optimize
-        config = Config()
-        return optimize(config, trainer, study or f"{config.variant}_radial_v1")
-    return trainer().train()
+        config = Config(settings)
+        return optimize(config, lambda: trainer(settings), study or f"{config.variant}_radial_v1")
+    return trainer(settings).train()
 
 
 def policy(path):

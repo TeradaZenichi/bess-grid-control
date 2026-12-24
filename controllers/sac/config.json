@@ -1,4 +1,6 @@
 {
+  "validate_every": 8000,
+  "trials": 30,
   "device": "cpu",
   "num_envs": 64,
   "dtype": "float64",

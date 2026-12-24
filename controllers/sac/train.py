@@ -115,7 +115,7 @@ class SACTrainer:
         self.replay = self.memory(action_size, len(queues))
 
         self.checkpoint, self.best = output / "actor.pt", None
-        pending, validated_version = None, 0
+        pending, validated_version, validated_steps = None, 0, 0
         steps = sum(max(1, window["episode_steps"] - 1) for queue in queues for window in queue)
         with ThreadPoolExecutor(max_workers=1) as executor, \
                 tqdm(total=steps, desc="Training transitions", unit="step", position=1, leave=False) as progress:
@@ -131,7 +131,8 @@ class SACTrainer:
                     raise optuna.TrialPruned()
                 if not version:
                     continue
-                if version == validated_version:
+                recent = row["total_steps"] - validated_steps < config.validate_every and episode < config.num_training_episodes
+                if version == validated_version or (validated_version and recent):
                     pending = executor.submit(self._reuse, output, pending, episode, row["total_steps"])
                     continue
                 if pending is not None:
@@ -140,7 +141,7 @@ class SACTrainer:
                     validation_wait += perf_counter() - wait
                 pending = executor.submit(self._validate, output, deepcopy(self.actor).eval(),
                                           deepcopy(self.critic.state_dict()), episode, row["total_steps"])
-                validated_version = version
+                validated_version, validated_steps = version, row["total_steps"]
             if pending is not None:
                 wait = perf_counter()
                 pending.result()
@@ -347,7 +348,9 @@ class SACTrainer:
         config = self.config
         config.gamma = 1 - trial.suggest_float("one_minus_gamma", 5e-4, 5e-3, log=True)
         config.replay_buffer_size = trial.suggest_categorical("replay_buffer_size", [20_000, 50_000, 100_000])
-        config.critic_lr = trial.suggest_float("critic_lr", 1e-4, 1e-3, log=True)
+        config.actor_lr = trial.suggest_float("actor_lr", 1e-4, 3e-3, log=True)
+        config.critic_lr = trial.suggest_float("critic_lr", 1e-4, 3e-3, log=True)
+        vars(config).update(config.network.hpo(trial))
         self.optuna_trial = trial
         return self.train(trial=f"{trial.study.study_name}_trial_{trial.number:03d}")["score"]
 

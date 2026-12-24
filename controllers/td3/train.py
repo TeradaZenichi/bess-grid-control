@@ -45,10 +45,6 @@ class TD3Trainer(SACTrainer):
         """The actor plus Gaussian exploration noise in the latent action."""
         return self.actor(states, self.config.exploration_noise)
 
-    def hpo(self, trial):
-        self.config.actor_lr = trial.suggest_float("actor_lr", 1e-4, 1e-3, log=True)
-        return super().hpo(trial)
-
     def update(self, batch):
         config = self.config
         # Bellman target with a smoothed target action

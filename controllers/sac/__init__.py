@@ -57,13 +57,7 @@ def policy(path, factory=trainer):
     import torch
     from .torch_collection import stack_states
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    settings = checkpoint["settings"]
-    if "reward_term" in settings:  # checkpoints saved before tuple objectives
-        from ..objectives import TERMS
-        name = settings.pop("reward_term")
-        settings["objective_settings"] = settings["objectives"]
-        settings["objectives"] = {"node_cost": ("economic",), "all": TERMS}.get(name, tuple(name.split("_")))
-    specialist = factory(settings)
+    specialist = factory(checkpoint["settings"])
     _, _, scopes = specialist.prepare()
     specialist.actor.load_state_dict(checkpoint["actor"])
     specialist.actor.eval()

@@ -13,6 +13,7 @@ from time import perf_counter
 
 SEED = 41
 THREADS = 3
+WORKERS = 3
 MIN_FREE_GIB = 4
 WAVES = ({"sac": 39, "td3": 39, "ppo": 156},
          {"residual_sac": 78, "residual_td3": 78, "residual_ppo": 156})
@@ -56,7 +57,7 @@ def measure(label, episodes, folder, short=False, options=None):
         trainer.episodes = [w | {"episode_steps": n} for w, n in zip(trainer.episodes, (5, 3))]
         trainer.validation = [trainer.validation[0] | {"episode_steps": 2}]
 
-    if options is not None:
+    if options is not None and name in ("sac", "td3", "residual_td3"):  # agents the diagnostics know
         from pilot_round2 import instrument
         instrument(trainer)
     validate, curve = trainer._validate, []
@@ -112,7 +113,7 @@ def main(waves=WAVES, short=False, options=None):
     with (folder / "summary.csv").open("w", newline="") as stream:
         for wave in waves:
             print("Starting", *wave, flush=True)
-            with ProcessPoolExecutor(max_workers=3) as pool:
+            with ProcessPoolExecutor(max_workers=WORKERS) as pool:
                 jobs = [pool.submit(measure, name, n, folder, short, options[name] if options else None)
                         for name, n in wave.items()]
                 for job in as_completed(jobs):

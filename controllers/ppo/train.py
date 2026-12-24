@@ -128,7 +128,8 @@ class PPOTrainer(SACTrainer):
         """Optuna objective: sample the settings, train, and return the best validation score."""
         config = self.config
         config.gamma = 1 - trial.suggest_float("one_minus_gamma", 5e-4, 5e-3, log=True)
-        config.actor_lr = trial.suggest_float("actor_lr", 1e-4, 1e-3, log=True)
-        config.critic_lr = trial.suggest_float("critic_lr", 3e-4, 3e-3, log=True)
+        config.actor_lr = trial.suggest_float("actor_lr", 1e-4, 3e-3, log=True)
+        config.critic_lr = trial.suggest_float("critic_lr", 1e-4, 3e-3, log=True)
+        vars(config).update(config.network.hpo(trial))
         self.optuna_trial = trial
         return self.train(trial=f"{trial.study.study_name}_trial_{trial.number:03d}")["score"]
