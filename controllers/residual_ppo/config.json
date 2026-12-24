@@ -20,5 +20,5 @@
   "num_training_episodes": 160,
   "multiplier_lr": 2500.0,
   "initial_multiplier": 1000.0,
-  "voltage_budget": {"case": "case5_v3", "pu_h_per_step": 0.00021055073033137, "source": "Edge MPC mpc_economic_voltage_unbalance, 13 training blocks of 2023, 5.679816501659015 pu.h / 26976 active steps, results/switzerland_5bus_v3/grid/comparisons/20261221_train_edge_uv"}
+  "voltage_budget": {"case": "case5_v3", "pu_h_per_step": 0.00010023905708945331, "source": "Edge MPC mpc_economic_voltage_unbalance, 13 training blocks of 2023, 2.7040488040450925 pu.h / 26976 active steps, results/refs_20261224"}
 }

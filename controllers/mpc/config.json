@@ -3,7 +3,7 @@
   "forecast": "similar_days",
   "forecast_days": 6,
   "history_days": 28,
-  "terminal_price": 0.17,
+  "terminal_price": 0.22,
   "grid": {
     "sensitivity_kw": 5.0,
     "sensitivity_samples": 96
