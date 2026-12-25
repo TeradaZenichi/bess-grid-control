@@ -14,8 +14,8 @@ Use Python 3.11+. Run `python -c "from controllers import sac; sac.main()"` (or 
 the controllers (validation weeks or test year), both in the batched Torch environment. OpenDSS is the final cross-check
 (`python -m tools.verification.evaluate_controller`).
 
-[BESS paper and experiments](.planning/docs/papers/j1-bess.md) · [Five-paper research plan](.planning/docs/papers/README.md)
+[BESS paper and experiments](.planning/docs/README.md) · [Five-paper research plan](.planning/docs/papers/README.md)
 
-[Experiments](experiments/) · [Controllers](.planning/docs/controllers.md) · [Grid baselines](.planning/docs/grid-baselines.md) · [Network](.planning/docs/network-diagram.md) · [Data](.planning/docs/data.md) · [Historical research plan](.planning/docs/research-plan.md)
+[Experiments](experiments/) · [Controllers](controllers/README.md) · [Data](.planning/docs/data.md) · [Historical notes](.planning/docs/legacy/README.md)
 
 [Hierarchical control contract](.planning/docs/hierarchical-control.md) · [Literature and validation plan](.planning/docs/hierarchical-validation.md) · [Hierarchical training, conflicts and LLMs](.planning/docs/hierarchical-training.md)

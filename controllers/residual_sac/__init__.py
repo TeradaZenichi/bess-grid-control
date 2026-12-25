@@ -4,26 +4,37 @@ The MPC runs live on the SoC of each lane and sets the net power; the actor move
 (zero sum) and sets Q (residual RL: Bouchkati et al. 2025, arXiv 2506.19353; Liu et al. 2024, arXiv 2408.06790).
 API: Config(settings), trainer(settings), main(optuna, study) and policy(path) -> act(measurements) -> (lanes, 3, 2)
 kW/kvar per phase.
-Results: results/<case>/unbalance/residual_sac/<run>/seed_<n>.
+Results: results/<case>/<objective>/residual_sac/<run>/seed_<n>.
 Train or Optuna: python -c "from controllers import residual_sac; residual_sac.main()"
 """
 from ..base import Config as ControllerConfig
+from ..objectives import TERMS
 from ..sac import FOLDER as SAC_FOLDER, Config as SACConfig, policy as sac_policy
 
 
 class Config(SACConfig):
+    KIND = "residual_sac"
+
     def __init__(self, settings=None, architecture_settings=None):
-        common = ControllerConfig.controller("residual_sac", {"objectives": ("unbalance",)} | (settings or {}))
+        common = ControllerConfig.controller(self.KIND, {"objectives": TERMS} | (settings or {}))
+        if getattr(common, "action_mode", None) == "radial" and "economic" not in common.objectives:  # older checkpoints
+            if common.objectives == ("unbalance",) and common.variant != "residual":
+                common.objectives = ("voltage", "unbalance")
+            common.objectives = ("economic", *common.objectives)
+            if common.variant == "residual":
+                common.variant = "fixed"
+        if common.variant == "cmdp" and "voltage" not in common.objectives:
+            raise ValueError("cmdp requires voltage in objectives")
         ControllerConfig.__init__(self, SAC_FOLDER / "architectures" / common.architecture / "config.json",
                                   vars(common) | (architecture_settings or {}))
 
 
 def trainer(settings=None):
-    """Residual with no voltage penalty, a fixed weight or a learned multiplier."""
-    from .cmdp import ConstrainedResidualSAC, FixedResidualSAC
+    """Fixed grid weights or a learned voltage multiplier."""
+    from .cmdp import ConstrainedResidualSAC
     from .residual import ResidualSAC
     config = Config(settings)
-    return {"residual": ResidualSAC, "fixed": FixedResidualSAC, "cmdp": ConstrainedResidualSAC}[config.variant](config)
+    return {"fixed": ResidualSAC, "cmdp": ConstrainedResidualSAC}[config.variant](config)
 
 
 def main(optuna=False, study=None, settings=None):

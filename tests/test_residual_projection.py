@@ -1,16 +1,19 @@
 """Independent SLSQP reference for the residual BESS projection."""
 from itertools import product
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from powerflow_torch_environment.elements import BESS
 from scipy.optimize import minimize
 import torch
 
+from controllers.base import shared_case
 from controllers.residual_sac.collector import radial
 from controllers.residual_sac.residual import loss_margin
 from tests.dykstra import project
-from tests.test_controller_messages import BESS as CONFIG
+from tests.test_controller_messages import BESS as CONFIG, CASE
+from tools.compare_grid import policy
 
 
 def battery(**changes):
@@ -55,6 +58,19 @@ def reference(command, base, soc):
 
 
 class ProjectionTest(unittest.TestCase):
+    def test_mpc_phase_balance_preserves_dispatch(self):
+        base = torch.tensor([-20., 20., 0., 0.], dtype=torch.float64)
+        soc = torch.tensor([[.5], [.5], [.1], [1.]], dtype=torch.float64)
+        load = np.array([[[30., 0], [0, 0], [0, 0]], [[0, 20], [30, 0], [30, 0]],
+                         [[30, 20], [0, 0], [0, 0]], [[10, 2], [4, 1], [1, 0]]])
+        with patch("controllers.mpc.economic.EconomicMPC.act") as act:
+            act.return_value = base.numpy()[:, None, None] * np.array([[1/3, 0]] * 3)
+            balance = policy("mpc+phase_balance", shared_case(CASE), CONFIG, None)
+            command = torch.from_numpy(balance(dict(index=None, forecast=None, soc=soc[:, 0].numpy(), load=load)))
+        check_dispatch(battery(), soc, base, command)
+        np.testing.assert_allclose(command[0, :, 0], [-50/3, -5/3, -5/3])
+        np.testing.assert_allclose(command[3], [[-5, 1], [1, 0], [4, -1]], atol=1e-9)
+
     def test_radial_dispatch_is_already_feasible(self):
         rng = np.random.default_rng(0)
         soc = torch.tensor(rng.uniform(.1, 1., (10000, 1)))

@@ -1,23 +1,21 @@
-"""DELL-07 campaign, references (nothing to train): one simple run per terminal, same command in every terminal.
-
-Plan only, nothing implemented yet; parts are done one at a time.
-"""
-# Part 1 - constants (no arguments):
-#   STAGE = "validation" or "test" (compare_grid WINDOWS)
-#   NAMES = CONTROLLERS of tools/compare_grid.py (rules, economic MPC, edge MPCs mpc_economic_*, combinations)
+# J1 MPC references. Plan only, no policy training.
 #
-# Part 2 - claim one name per process:
-#   take the first name of NAMES without a result folder and create that folder at once,
-#   so three terminals running the same command split the names (the edge MPCs are the slow ones).
+# Part 1 - select the same windows as run_rules.py (no arguments):
+#   STAGE = "validation" (12 weeks of 2023) or "test" (continuous 2024).
+#
+# Part 2 - build NAMES from controllers.objectives.COMBINATIONS (18 controllers):
+#   Use "mpc" for ("economic",) and "mpc_" + "_".join(terms) for the other 14 tuples (Edge MPC).
+#   Add "mpc_perfect" as a perfect-forecast reference, "mpc+volt_var_watt" and "mpc+phase_balance" (radial).
+#   Leave idle and standalone rules to run_rules.py.
 #
 # Part 3 - evaluate:
-#   tools.compare_grid.evaluate of that name on the windows of STAGE; write windows.csv and summary.csv
-#   under results/<case>/grid/comparisons/<STAGE>/<name>/.
+#   Set tools.compare_grid.WINDOWS to STAGE and call compare_grid.main(NAMES).
+#   Read per-window metrics in windows.csv and compare all 15 scores in summary.csv.
 #
-# Part 4 - check before the learned agents:
-#   voltage budget of the residual CMDP on 5bus_v3 (excess of mpc_economic_voltage_unbalance on the training blocks).
+# Part 4 - separate CMDP calibration:
+#   Run only "mpc_economic_voltage_unbalance" on "train" blocks.
+#   Divide total voltage excess by total active steps to get the budget in pu.h per step.
 #
-# Part 5 - pack:
-#   when every name has a result, one .tgz of results/<case>/grid/comparisons/<STAGE>/ to bring back.
-#
-# Open: edge MPC weights fixed (1000/100/1000) or tuned on the training data like the rules.
+# Part 5 - optional parallel runs on DELL-07:
+#   Let each terminal claim one pending name at a time and call compare_grid.main((name,)).
+#   Collect all 18 completed results for the same stage before packing the campaign as .tgz.

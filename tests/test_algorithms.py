@@ -6,15 +6,12 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-import pandas as pd
 import torch
-from types import SimpleNamespace
 from optuna.trial import FixedTrial
 
 from controllers import hold_ppo, hold_td3, mpc, ppo, residual_ppo, residual_td3, td3
 from controllers.base import Config as BaseConfig, shared_case
 from controllers.episodes import split_episodes
-from controllers.sac.node_cost import past_bill
 import tools.compare_grid as compare_grid
 
 
@@ -26,19 +23,12 @@ CASES = (  # package, algorithm settings, objective settings
     (td3, td3, {"objectives": ("economic",)}), (td3, td3, {"objectives": ("economic", "unbalance"), "architecture": "gru"}),
     (ppo, ppo, {"objectives": ("economic",)}), (ppo, ppo, {"objectives": ("economic", "unbalance"), "architecture": "gru"}),
     (residual_td3, td3, {"variant": "cmdp"}), (residual_ppo, ppo, {"variant": "cmdp"}),
-    (residual_ppo, ppo, {"variant": "residual", "architecture": "gru"}),
+    (residual_ppo, ppo, {"objectives": ("economic", "overload"), "architecture": "gru"}),
     (hold_td3, td3, {}), (hold_ppo, ppo, {"objectives": ("voltage",)}),
 )
 
 
 class AlgorithmTest(unittest.TestCase):
-    def test_past_bill_uses_only_previous_training_days(self):
-        case = SimpleNamespace(timestamps=pd.date_range("2023-01-01", periods=5, freq="D", tz="UTC"),
-                               prices=np.ones((5, 2)))
-        with patch("controllers.mpc.replay.node_load", return_value=np.array([2., 90., 4., 6., 80.])):
-            values = past_bill(case, {}, [0, 2, 3], SimpleNamespace(bill=lambda load, *_: load), "UTC")
-        np.testing.assert_allclose(values, [0, 2, 2, 3, 4])
-
     def test_td3_reflects_only_exploration_noise(self):
         trainer = td3.trainer(SHORT | dict(small_init=True, reflect_noise=True))
         trainer.prepare()

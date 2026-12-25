@@ -23,26 +23,19 @@ def case_budget(budget, case_name):
     return budget["pu_h_per_step"]
 
 
-class FixedResidualSAC(ResidualSAC):
-    """Fixed voltage penalty with the weight of controllers.objectives."""
-
-    def objective(self):
-        self.weight = self.objectives.weights["voltage"]  # CHF per pu.h
-        return super().objective() | {"voltage": self.weight}
-
-
 def feasible_score(cost, gap):
     """Positive and decreasing in cost when feasible, negative by violation otherwise."""
     return pi / 2 - atan(cost) if gap <= 0 else -gap
 
 
-class ConstrainedResidualSAC(FixedResidualSAC):
+class ConstrainedResidualSAC(ResidualSAC):
     """Training reward: ResidualSAC plus multiplier x voltage excess (pu.h at the node buses)."""
 
     REWARD_SIZE = 2  # scaled base reward and voltage excess in pu.h
 
     def prepare(self):
         sizes = super().prepare()
+        self.weight = self.objectives.weights["voltage"]
         self.budget = case_budget(self.config.voltage_budget, self.case.config["name"])
         self.multiplier, self.updates = self.config.initial_multiplier, 0  # CHF per pu.h
         self.excess_sum = torch.zeros(self.config.num_envs, device=self.device, dtype=torch.float64)

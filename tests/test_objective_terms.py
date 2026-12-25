@@ -13,7 +13,7 @@ from powerflow_torch_environment import MicrogridEnv, TensorAction
 from controllers.base import Config, shared_case
 from controllers.mpc.grid import GridView
 from controllers.mpc.replay import meter_reward
-from controllers import ppo, sac, td3
+from controllers import ppo, residual_ppo, residual_sac, residual_td3, sac, td3
 from controllers.objectives import COMBINATIONS, TERMS as ALL_OBJECTIVES, Objectives
 from controllers.residual_sac import trainer as residual_trainer
 from controllers.sac import trainer
@@ -88,7 +88,8 @@ class TrainerScopesTest(unittest.TestCase):
                     "all": {"node_cost": 1.0} | residual | {"voltage": 1000 * DT, "branch_overload": 1000 * DT}}
         agents = {"node_cost": trainer(), "economic_unbalance": trainer({"objectives": ("economic", "unbalance")}),
                   "all": trainer({"objectives": ALL_OBJECTIVES})}
-        agents |= {name: residual_trainer({"variant": name}) for name in ("residual", "fixed", "cmdp")}
+        agents["residual"] = residual_trainer({"objectives": ("economic", "unbalance")})
+        agents |= {name: residual_trainer({"variant": name, "objectives": ALL_OBJECTIVES[:3]}) for name in ("fixed", "cmdp")}
         for name, agent in agents.items():
             with self.subTest(name):
                 scope = agent.prepare()[2][BESS["id"]]
@@ -125,10 +126,25 @@ class TrainerScopesTest(unittest.TestCase):
                         self.assertEqual(agent.settlement(.1, .2, .05), 0.)
                         self.assertEqual(agent.reward(None, -25., None, None, None), -1.)
 
+    def test_residual_matrix(self):
+        for package in (residual_sac, residual_td3, residual_ppo):
+            config = package.Config()
+            self.assertEqual((config.variant, config.objectives), ("fixed", ALL_OBJECTIVES))
+            for selected in COMBINATIONS:
+                if "economic" in selected and len(selected) > 1:
+                    with self.subTest(objectives=selected, algorithm=package.__name__):
+                        agent = package.trainer({"objectives": selected, "cpu_threads": 1})
+                        _, size, scopes = agent.prepare()
+                        expected = OBJECTIVES.select(selected[1:]) | OBJECTIVES.wear()
+                        self.assertEqual(size, 5)
+                        self.assertEqual(scopes[BESS["id"]], OBJECTIVES.scope(expected))
+            with self.assertRaisesRegex(ValueError, "voltage"):
+                package.trainer({"variant": "cmdp", "objectives": ("economic", "overload")})
+
     def test_default_trial_names(self):
         """The residual variants share one results folder: the variant leads the trial name."""
         self.assertTrue(trainer({"objectives": ALL_OBJECTIVES}).run_name().startswith("trial_"))
-        for name in ("residual", "fixed", "cmdp"):
+        for name in ("fixed", "cmdp"):
             self.assertTrue(residual_trainer({"variant": name}).run_name().startswith(f"{name}_trial_"))
 
 

@@ -1,26 +1,21 @@
-"""DELL-07 campaign, direct TD3: one simple run per terminal, same command in every terminal.
-
-Plan only, nothing implemented yet; parts are done one at a time. Each stage calls td3.main().
-Role in J1: the TD3 column of the matrix structure x algorithm.
-"""
+# J1 direct TD3. Plan only, one policy per objective tuple.
+#
 # Part 1 - constants (no arguments):
-#   OBJECTIVES = ("economic",) or ("economic", "unbalance")
-#   STAGE = "optuna", "seeds" or "test"
-#   STUDY = name of the Optuna study
+#   Use all 15 tuples in controllers.objectives.COMBINATIONS.
+#   The actor sets total P for economic alone and per-phase P/Q for the other 14 objectives.
 #
-# Part 2 - optuna (small):
-#   literature defaults (exploration 0.1, target noise 0.2, policy delay 2) and a short search of the learning
-#   rates, ~6-8 trials, only for economic; each terminal is one worker
-#   (controllers.sac.hpo.optimize on the shared SQLite).
+# Part 2 - pilot:
+#   Start with economic paired separately with voltage, unbalance and overload. Use the corrected relative bill.
+#   Track actor saturation and time at the SoC limits. Reserve the logit penalty comparison for run_ablation.py.
 #
-# Part 3 - seeds:
-#   read the best trial; take the first seed of 42-46 without a folder, create it at once and train it.
+# Part 3 - optuna:
+#   Use td3.main(optuna=True, study=STUDY, settings=settings) per objective tuple.
+#   Search with seed 41, recheck finalists with 39 and 40 on the 12 validation weeks of 2023.
 #
-# Part 4 - test:
-#   tools.compare_grid on the 2024 test year with all seeds (names td3/<objective>/<run>),
-#   beside the direct SAC and PPO.
+# Part 4 - train:
+#   Freeze settings and train seeds 42-46 without external limits (75 runs).
+#   Use td3.trainer(settings).train(trial=RUN) with one run name shared by the five seeds.
 #
-# Part 5 - pack:
-#   one .tgz of the study folder (optuna DB, seeds, comparison) to bring back.
-#
-# Open: whether the direct E+U enters (expected negative result, as SAC).
+# Part 5 - evaluate:
+#   Pass td3/<objective>/<run> to tools.compare_grid.main in a list. Join objective terms with '_'.
+#   Report all seeds, four metrics and 15 scores. Reserve continuous 2024 for the frozen policies.

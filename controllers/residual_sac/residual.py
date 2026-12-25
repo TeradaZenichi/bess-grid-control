@@ -1,4 +1,4 @@
-"""Residual SAC trainer for the node unbalance, on top of the economic MPC run live (ResidualCollector)."""
+"""Residual SAC trainer for the selected grid services, on top of the economic MPC run live (ResidualCollector)."""
 import torch
 
 from ..mpc.economic import EconomicMPC
@@ -16,7 +16,7 @@ def loss_margin(bess, dt):
 
 
 class ResidualSAC(SACTrainer):
-    """Minimize excess VUF, wear and energy lost to phase transfers and reactive power."""
+    """Minimize grid penalties, wear and energy lost to phase transfers and reactive power."""
 
     ACTION_MODE = "radial"
     FEATURES = FEATURE_NAMES
@@ -38,11 +38,11 @@ class ResidualSAC(SACTrainer):
         return sizes
 
     def run_name(self):
-        """The variant leads the default trial name: the three variants share one results folder."""
+        """The variant leads the default trial name: both variants share one results folder."""
         return f"{self.config.variant}_{super().run_name()}"
 
     def objective(self):
-        return self.objectives.select(("unbalance",)) | self.objectives.wear()
+        return self.objectives.select([k for k in self.config.objectives if k != "economic"]) | self.objectives.wear()
 
     def reward(self, collector, rewards, before, after, ended):
         return (rewards - self.loss_cost(collector, before, after)) * self.REWARD_SCALE

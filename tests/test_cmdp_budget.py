@@ -6,7 +6,7 @@ from unittest.mock import patch
 import torch
 
 from controllers.residual_sac import Config
-from controllers.residual_sac.cmdp import ConstrainedResidualSAC, FixedResidualSAC, case_budget, feasible_score
+from controllers.residual_sac.cmdp import ConstrainedResidualSAC, case_budget, feasible_score
 from controllers.residual_sac.residual import ResidualSAC
 from controllers.sac.torch_replay import TorchReplayPool
 from controllers.sac.train import SACTrainer
@@ -44,7 +44,7 @@ class MultiplierTest(unittest.TestCase):
         torch.testing.assert_close(pool._sample_indices(draw, [1, 1])["reward"], expected)
 
     def test_other_variants_keep_scalar_rewards(self):
-        for cls in (SACTrainer, ResidualSAC, FixedResidualSAC):
+        for cls in (SACTrainer, ResidualSAC):
             self.assertEqual(cls.REWARD_SIZE, 1)
             self.assertIs(cls.update, SACTrainer.update)
 
@@ -67,7 +67,7 @@ class MultiplierTest(unittest.TestCase):
     def test_residual_validation_prices_losses_once(self):
         collector = SimpleNamespace(terms={"voltage": torch.tensor([-0.004])})
         before = SimpleNamespace(active=torch.tensor([True]))
-        for cls, reward, expected in [(ResidualSAC, -2., -2.5), (FixedResidualSAC, -3., -3.5),
+        for cls, reward, expected in [(ResidualSAC, -2., -2.5), (ResidualSAC, -3., -3.5),
                                       (ConstrainedResidualSAC, -3., -2.5)]:
             trainer = object.__new__(cls)
             trainer.case, trainer.weight, trainer.validation_excess = SimpleNamespace(dt_h=.25), 1000, 0.

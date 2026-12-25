@@ -1,7 +1,7 @@
 {
   "validate_every": 8000,
   "trials": 20,
-  "variant": "cmdp",
+  "variant": "fixed",
   "device": "cpu",
   "num_envs": 64,
   "dtype": "float64",

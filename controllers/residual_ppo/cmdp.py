@@ -1,10 +1,6 @@
-"""Residual PPO with a fixed voltage penalty or the voltage excess as a constraint (objectives of residual_sac.cmdp)."""
+"""Residual PPO with voltage excess as a constraint (objectives of residual_sac.cmdp)."""
 from ..ppo.train import PPOTrainer
-from ..residual_sac.cmdp import ConstrainedResidualSAC, FixedResidualSAC
-
-
-class FixedResidualPPO(FixedResidualSAC, PPOTrainer):
-    """Fixed voltage penalty with the weight of controllers.objectives."""
+from ..residual_sac.cmdp import ConstrainedResidualSAC
 
 
 class ConstrainedResidualPPO(ConstrainedResidualSAC, PPOTrainer):

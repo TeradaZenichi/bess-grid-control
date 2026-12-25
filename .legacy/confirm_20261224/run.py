@@ -11,6 +11,7 @@ import torch
 from powerflow_torch_environment.evse import METER_H  # stops here if the submodule is older than the correction
 
 from controllers import mpc
+from controllers.residual_ppo.residual import ResidualPPO
 from tools import compare_grid
 
 
@@ -31,8 +32,39 @@ JOBS = {  # most important first; package defaults unless stated
     "hold_ppo_V_s41": ("hold_ppo", dict(seed=41, objectives=("voltage",))),
     "hold_ppo_U_s41": ("hold_ppo", dict(seed=41, objectives=("unbalance",))),
     "hold_ppo_O_s41": ("hold_ppo", dict(seed=41, objectives=("overload",))),
+    # Second round: every action of residual_td3 saturated; the penalty of hold_td3 against it
+    "residual_td3_pen001_s41": ("residual_td3", dict(seed=41, logit_penalty=.01)),
+    "residual_td3_pen001_s40": ("residual_td3", dict(seed=40, logit_penalty=.01)),
+    "residual_td3_pen01_s41": ("residual_td3", dict(seed=41, logit_penalty=.1)),
 }
+# Third round (night of 2026-12-25): is the CMDP needed, does memory help, times of the direct agents, residual with
+# other services, second or third seed of each comparison
+E, FREE, FIXED, GRU, NOW = ("economic",), dict(variant="residual"), dict(variant="fixed"), dict(architecture="gru"), dict(history_steps=1)
+for name, kind, settings, seeds in (
+        ("residual_ppo_free", "residual_ppo", FREE, (41, 40)), ("residual_ppo_fixed", "residual_ppo", FIXED, (41, 40)),
+        ("residual_ppo_gru", "residual_ppo", GRU, (41, 40)), ("residual_ppo_now", "residual_ppo", NOW, (41, 40)),
+        ("hold_ppo_VUO_gru", "hold_ppo", dict(objectives=VUO) | GRU, (41, 40, 39)),
+        ("hold_ppo_VUO_now", "hold_ppo", dict(objectives=VUO) | NOW, (41, 40, 39)), ("hold_ppo_VUO", "hold_ppo", dict(objectives=VUO), (39,)),
+        ("ppo_E", "ppo", dict(objectives=E), (41,)), ("sac_E", "sac", dict(objectives=E), (41,)),
+        ("td3_E", "td3", dict(objectives=E), (41,)), ("td3_VUO", "td3", dict(objectives=VUO), (41,)),
+        ("residual_ppo_EVUO", "residual_ppo", dict(objectives=VUO) | FREE, (41, 40)),
+        ("residual_ppo_EV", "residual_ppo", dict(objectives=("voltage",)) | FREE, (41,)),
+        ("residual_ppo_EO", "residual_ppo", dict(objectives=("overload",)) | FREE, (41,)),
+        ("residual_ppo", "residual_ppo", {}, (39,)), ("residual_ppo_fixed", "residual_ppo", FIXED, (39,)),
+        ("residual_ppo_free", "residual_ppo", FREE, (39,)), ("residual_ppo_gru", "residual_ppo", GRU, (39,)),
+        ("residual_ppo_now", "residual_ppo", NOW, (39,)), ("residual_td3_pen01", "residual_td3", {}, (40,)),
+        ("hold_sac_VUO", "hold_sac", dict(objectives=VUO), (40,)), ("hold_td3_VUO", "hold_td3", dict(objectives=VUO), (40,)),
+        ("hold_ppo_O_long", "hold_ppo", dict(objectives=("overload",), num_training_episodes=312), (41,)),
+        ("residual_sac", "residual_sac", {}, (40,))):
+    JOBS |= {f"{name}_s{seed}": (kind, settings | dict(seed=seed)) for seed in seeds}
 SHORT = dict(num_training_episodes=26, warmup_steps=20, learning_starts=40, rollout_steps=16, validate_every=200)
+
+
+class ServicesPPO(ResidualPPO):
+    """Residual with fixed weights for the services in config.objectives (V, U, O), plus wear and losses."""
+
+    def objective(self):
+        return self.objectives.select(self.config.objectives) | self.objectives.wear()
 
 
 def score(package, path, trainer, windows):
@@ -46,7 +78,9 @@ def score(package, path, trainer, windows):
 def main(name, short=False):
     started, (kind, settings) = perf_counter(), JOBS[name]
     package = compare_grid.LEARNED[kind]
-    trainer = package.trainer(settings | (SHORT if short else {}))
+    settings = settings | (SHORT if short else {})
+    services = kind == "residual_ppo" and "objectives" in settings
+    trainer = ServicesPPO(package.Config(settings)) if services else package.trainer(settings)
     windows = compare_grid.windows(trainer.case, mpc.Config())
     if short:
         trainer.episodes = [w | {"episode_steps": 20} for w in trainer.episodes]

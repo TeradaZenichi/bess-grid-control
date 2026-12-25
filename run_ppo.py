@@ -1,28 +1,21 @@
-"""DELL-07 campaign, direct PPO: one simple run per terminal, same command in every terminal.
-
-Plan only, nothing implemented yet; parts are done one at a time. Each stage calls ppo.main().
-Role in J1: the PPO column of the matrix structure x algorithm.
-"""
+# J1 direct PPO. Plan only, one policy per objective tuple.
+#
 # Part 1 - constants (no arguments):
-#   OBJECTIVES = ("economic",) or ("economic", "unbalance")
-#   STAGE = "check", "optuna", "seeds" or "test"
-#   STUDY = name of the Optuna study
+#   Use all 15 tuples in controllers.objectives.COMBINATIONS.
+#   The actor sets total P for economic alone and per-phase P/Q for the other 14 objectives.
 #
-# Part 2 - check (before any study):
-#   one short run to size the budget: time per episode, updates per run and whether the validation
-#   score still rises at num_training_episodes (160 is a guess; PPO needs more episodes than SAC).
-#   Adjust rollout_steps, num_training_episodes and initial_log_std in controllers/ppo/config.json.
+# Part 2 - pilot:
+#   Start with economic paired separately with voltage, unbalance and overload. Use the corrected relative bill.
+#   Compare the best and last checkpoints for economic savings and time at minimum SoC.
 #
-# Part 3 - optuna (small):
-#   learning rates and gamma, ~6-8 trials, only for economic;
-#   each terminal is one worker (controllers.sac.hpo.optimize on the shared SQLite).
+# Part 3 - optuna:
+#   Use ppo.main(optuna=True, study=STUDY, settings=settings) per objective tuple.
+#   Search with seed 41, recheck finalists with 39 and 40 on the 12 validation weeks of 2023.
 #
-# Part 4 - seeds:
-#   read the best trial; take the first seed of 42-46 without a folder, create it at once and train it.
+# Part 4 - train:
+#   Freeze settings and train seeds 42-46 without external limits (75 runs).
+#   Use ppo.trainer(settings).train(trial=RUN) with one run name shared by the five seeds.
 #
-# Part 5 - test:
-#   tools.compare_grid on the 2024 test year with all seeds (names ppo/<objective>/<run>),
-#   beside the direct SAC and TD3.
-#
-# Part 6 - pack:
-#   one .tgz of the study folder (optuna DB, seeds, comparison) to bring back.
+# Part 5 - evaluate:
+#   Pass ppo/<objective>/<run> to tools.compare_grid.main in a list. Join objective terms with '_'.
+#   Report all seeds, four metrics and 15 scores. Reserve continuous 2024 for the frozen policies.

@@ -1,24 +1,26 @@
-"""DELL-07 campaign, residual TD3: one simple run per terminal, same command in every terminal.
-
-Plan only, nothing implemented yet; parts are done one at a time. Each stage calls residual_td3.main().
-Role in J1: the TD3 column of the matrix structure x algorithm.
-"""
+# J1 residual TD3. Plan only, one policy per objective tuple.
+#
 # Part 1 - constants (no arguments):
-#   VARIANT = "cmdp" (main), "residual" (VUF only) or "fixed" (voltage as a fixed penalty); objective always unbalance
-#   STAGE = "optuna", "seeds" or "test"
-#   STUDY = name of the Optuna study
+#   Keep the 7 tuples containing 'economic' and at least one grid service in controllers.objectives.COMBINATIONS.
+#   The MPC sets total P. Use 'fixed' for grid penalties plus wear and losses in the radial correction.
 #
-# Part 2 - optuna (small, cmdp only):
-#   literature defaults (exploration 0.1, target noise 0.2, policy delay 2) and a short search of the learning
-#   rates, ~6-8 trials; each terminal is one worker (controllers.sac.hpo.optimize on the shared SQLite).
+# Part 2 - pilot:
+#   Start with ('economic', 'overload'). Check when preserving MPC power prevents overload relief.
+#   Track actor saturation separately from physical clipping by the environment.
 #
-# Part 3 - seeds and ablation:
-#   best cmdp trial; take the first seed of 42-46 without a folder, create it at once and train it.
-#   residual and fixed reuse the cmdp hyperparameters with the same seeds.
+# Part 3 - optuna:
+#   Use residual_td3.main(optuna=True, study=STUDY, settings=settings) per objective tuple.
+#   Search with seed 41, recheck finalists with 39 and 40 on the 12 validation weeks of 2023.
 #
-# Part 4 - test:
-#   tools.compare_grid on the 2024 test year with all seeds (names residual_td3/<run>),
-#   beside the residual SAC and PPO.
+# Part 4 - train:
+#   Freeze settings and train seeds 42-46 without external limits (35 runs).
+#   Use residual_td3.trainer(settings).train(trial=RUN) with one run name shared by the five seeds.
 #
-# Part 5 - pack:
-#   one .tgz of the study folder (optuna DB, seeds, comparison) to bring back.
+# Part 5 - evaluate:
+#   Pass residual_td3/<objective>/<run> to tools.compare_grid.main in a list. Join objective terms with '_'.
+#   Report all seeds, four metrics and 15 scores. Reserve continuous 2024 for the frozen policies.
+#
+# Separate experiments outside the main matrix:
+#   Compare fixed weights with 'cmdp' only for tuples containing 'voltage' in run_ablation.py.
+#   Once limit schedules exist, repeat training with events in 50% of episodes under a separate run name.
+#   Use run_robustness.py to evaluate both frozen policies with and without the same external limits.

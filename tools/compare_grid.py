@@ -21,6 +21,7 @@ from powerflow_torch_environment import MicrogridEnv, TensorAction
 from controllers import hold_ppo, hold_sac, hold_td3, mpc, ppo, residual_ppo, residual_sac, residual_td3, sac, td3
 from controllers.base import case_folder, shared_case
 from controllers.episodes import split_episodes
+from controllers.mpc import balance
 from controllers.mpc.grid import GridView
 from controllers.mpc.replay import MeterForecast
 from controllers.normalization import ObservationScaling
@@ -40,18 +41,14 @@ SATURATION_KW = 1e-6
 CONTROLLERS = (*BASELINES, "mpc_economic_voltage", "mpc_economic_unbalance", "mpc_economic_overload",
                "mpc_economic_voltage_unbalance", "mpc_economic_voltage_unbalance_overload",
                "mpc+volt_var_watt", "mpc+phase_balance")
-# Trained agents by the first part of their name: residual ones live in unbalance/<type>/<run>/seed_<n>,
-# direct ones in <objective>/<type>/<run>/<architecture>/seed_<n> and are named <type>/<objective>/<run>.
+# Trained agents are named <type>/<objective>/<run>.
 LEARNED = {"sac": sac, "td3": td3, "ppo": ppo, "residual_sac": residual_sac, "residual_td3": residual_td3,
            "residual_ppo": residual_ppo, "hold_sac": hold_sac, "hold_td3": hold_td3, "hold_ppo": hold_ppo}
 
 
 def checkpoint_folder(name, root):
-    """Folder of a trained agent name (residual_<type>/<run>[/...] or <type>/<objective>/<run>[/...]) under root."""
-    kind, rest = name.split("/", 1)
-    if kind.startswith("residual_"):
-        return root / "unbalance" / kind / rest
-    objective, rest = rest.split("/", 1)
+    """Resolve <type>/<objective>/<run>[/...] under the case folder."""
+    kind, objective, rest = name.split("/", 2)
     return root / objective / kind / rest
 
 
@@ -77,6 +74,8 @@ def policy(name, case, bess, scaling):
     """
     if name.split("/")[0] in LEARNED:
         return LEARNED[name.split("/")[0]].policy(checkpoint_folder(name, case_folder(case.path)) / "actor.pt")
+    if name == "mpc+phase_balance":
+        return balance.policy(case, bess)
     if "+" in name:
         base, extra = (policy(part, case, bess, scaling) for part in name.split("+"))
         def combined(m):

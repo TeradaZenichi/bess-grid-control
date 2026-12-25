@@ -5,26 +5,23 @@ Same collector, objectives and variants as the residual SAC; cmdp is a PPO-Lagra
 voltage excess, the multiplier by dual ascent).
 API: Config(settings), trainer(settings), main(optuna, study) and policy(path) -> act(measurements) -> (lanes, 3, 2)
 kW/kvar per phase.
-Results: results/<case>/unbalance/residual_ppo/<run>/seed_<n>.
+Results: results/<case>/<objective>/residual_ppo/<run>/seed_<n>.
 Train or Optuna: python -c "from controllers import residual_ppo; residual_ppo.main()"
 """
-from ..base import Config as ControllerConfig
-from ..sac import FOLDER as SAC_FOLDER, Config as SACConfig, policy as sac_policy
+from ..residual_sac import Config as ResidualConfig
+from ..sac import policy as sac_policy
 
 
-class Config(SACConfig):
-    def __init__(self, settings=None, architecture_settings=None):
-        common = ControllerConfig.controller("residual_ppo", {"objectives": ("unbalance",)} | (settings or {}))
-        ControllerConfig.__init__(self, SAC_FOLDER / "architectures" / common.architecture / "config.json",
-                                  vars(common) | (architecture_settings or {}))
+class Config(ResidualConfig):
+    KIND = "residual_ppo"
 
 
 def trainer(settings=None):
-    """Residual with no voltage penalty, a fixed weight or a learned multiplier."""
-    from .cmdp import ConstrainedResidualPPO, FixedResidualPPO
+    """Fixed grid weights or a learned voltage multiplier."""
+    from .cmdp import ConstrainedResidualPPO
     from .residual import ResidualPPO
     config = Config(settings)
-    return {"residual": ResidualPPO, "fixed": FixedResidualPPO, "cmdp": ConstrainedResidualPPO}[config.variant](config)
+    return {"fixed": ResidualPPO, "cmdp": ConstrainedResidualPPO}[config.variant](config)
 
 
 def main(optuna=False, study=None, settings=None):

@@ -1,23 +1,21 @@
-"""DELL-07 campaign, direct SAC: one simple run per terminal, same command in every terminal.
-
-Plan only, nothing implemented yet; parts are done one at a time. Each stage calls sac.main().
-"""
+# J1 direct SAC. Plan only, one policy per objective tuple.
+#
 # Part 1 - constants (no arguments):
-#   OBJECTIVES = ("economic",) (E, B1), ("economic", "unbalance") (E+U) or controllers.objectives.TERMS (E+V+U+O)
-#   STAGE = "optuna", "seeds" or "test"
-#   STUDY = name of the Optuna study (new name whenever the search space in SACTrainer.hpo changes)
+#   Use all 15 tuples in controllers.objectives.COMBINATIONS.
+#   The actor sets total P for economic alone and per-phase P/Q for the other 14 objectives.
 #
-# Part 2 - optuna:
-#   controllers.sac.hpo.optimize on the shared SQLite; each terminal is one worker
-#   (start the first terminal, wait for the training bar, then the others).
+# Part 2 - pilot:
+#   Start with economic paired separately with voltage, unbalance and overload. Use the corrected relative bill.
+#   Compare economic alone with idle and economic MPC before adding grid penalties.
 #
-# Part 3 - seeds:
-#   read the best trial of STUDY; take the first seed of 42-46 without a folder, create it at once and train it.
+# Part 3 - optuna:
+#   Use sac.main(optuna=True, study=STUDY, settings=settings) per objective tuple.
+#   Search with seed 41, recheck finalists with 39 and 40 on the 12 validation weeks of 2023.
 #
-# Part 4 - test:
-#   tools.compare_grid on the 2024 test year (continuous) with all seeds of the run.
+# Part 4 - train:
+#   Freeze settings and train seeds 42-46 without external limits (75 runs).
+#   Use sac.trainer(settings).train(trial=RUN) with one run name shared by the five seeds.
 #
-# Part 5 - pack:
-#   one .tgz of the study folder (optuna DB, seeds, comparison) to bring back.
-#
-# Open: Optuna only for E (and E+U as a negative result?); does E+V+U+O enter J1?
+# Part 5 - evaluate:
+#   Pass sac/<objective>/<run> to tools.compare_grid.main in a list. Join objective terms with '_'.
+#   Report all seeds, four metrics and 15 scores. Reserve continuous 2024 for the frozen policies.

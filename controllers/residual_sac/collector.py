@@ -20,6 +20,13 @@ def single(bess, index):
 def radial(actions, base, soc, bess, dt):
     """Map two active and three reactive coordinates to feasible phase kW and kvar."""
     u, v = actions.to(base.dtype).split((2, 3), dim=1)
+    x, y = u[:, 0] / 2**0.5, u[:, 1] / 6**0.5
+    direction = torch.stack((x + y, y - x, -2 * y), dim=1)
+    return radial_dispatch(direction, v, base, soc, bess, dt, u.abs().amax(1, keepdim=True))
+
+
+def radial_dispatch(direction, v, base, soc, bess, dt, fraction=None):
+    """Without an actor fraction, limit the rule's zero-sum kW and kvar without amplifying them."""
     balanced = base[:, None] / 3
     charge, discharge = base[:, None].relu(), (-base[:, None]).relu()
     budget = (soc - bess.min_soc) * bess.capacity / dt + charge * bess.eta_charge - discharge / bess.eta_discharge
@@ -29,20 +36,21 @@ def radial(actions, base, soc, bess, dt):
     transfer = transfer.minimum(loss_limit).relu()
 
     # A zero-sum direction from the balanced MPC point to the first phase limit.
-    x, y = u[:, 0] / 2**0.5, u[:, 1] / 6**0.5
-    direction = torch.stack((x + y, y - x, -2 * y), dim=1)
     lo = -(discharge + transfer).clamp_max(bess.rating)
     hi = (charge + transfer).clamp_max(bess.rating)
     distance = torch.where(direction > 0, hi - balanced, balanced - lo)
     radius = (distance / direction.abs().clamp_min(1e-30)).amin(1, keepdim=True)
-    p = balanced + direction * radius * u.abs().amax(1, keepdim=True)
+    p = balanced + direction * (radius.clamp_max(1.) if fraction is None else radius * fraction)
 
     # Remaining inverter capacity and loss budget after active transfers.
     moved = torch.minimum(p.relu().sum(1, keepdim=True), (-p).relu().sum(1, keepdim=True))
     remaining = (budget - bess.transfer_loss * moved).relu()
-    q = v * (bess.rating.square() - p.square()).relu().sqrt() * bess.reactive
+    room = (bess.rating.square() - p.square()).relu().sqrt()
+    if fraction is None:
+        room = torch.where(v != 0, room / v.abs(), torch.inf).amin(1, keepdim=True).clamp_max(1.)
+    q = v * room * bess.reactive
     loss = bess.q_loss * (q / bess.rating).square().sum(1, keepdim=True)
-    available = remaining * v.abs().amax(1, keepdim=True).square()
+    available = remaining if fraction is None else remaining * v.abs().amax(1, keepdim=True).square()
     scale = torch.where(loss > available, (available / loss).sqrt(), 1.)
     return torch.stack((p, q * scale), dim=-1)
 
