@@ -7,26 +7,12 @@ kW/kvar per phase.
 Results: results/<case>/<objective>/residual_sac/<run>/seed_<n>.
 Train or Optuna: python -c "from controllers import residual_sac; residual_sac.main()"
 """
-from ..base import Config as ControllerConfig
-from ..objectives import TERMS
-from ..sac import FOLDER as SAC_FOLDER, Config as SACConfig, policy as sac_policy
+from ..common.config import ResidualConfig
+from ..common.policy import policy as load_policy
 
 
-class Config(SACConfig):
+class Config(ResidualConfig):
     KIND = "residual_sac"
-
-    def __init__(self, settings=None, architecture_settings=None):
-        common = ControllerConfig.controller(self.KIND, {"objectives": TERMS} | (settings or {}))
-        if getattr(common, "action_mode", None) == "radial" and "economic" not in common.objectives:  # older checkpoints
-            if common.objectives == ("unbalance",) and common.variant != "residual":
-                common.objectives = ("voltage", "unbalance")
-            common.objectives = ("economic", *common.objectives)
-            if common.variant == "residual":
-                common.variant = "fixed"
-        if common.variant == "cmdp" and "voltage" not in common.objectives:
-            raise ValueError("cmdp requires voltage in objectives")
-        ControllerConfig.__init__(self, SAC_FOLDER / "architectures" / common.architecture / "config.json",
-                                  vars(common) | (architecture_settings or {}))
 
 
 def trainer(settings=None):
@@ -40,7 +26,7 @@ def trainer(settings=None):
 def main(optuna=False, study=None, settings=None):
     """One training run of config.variant, or a worker of its Optuna study (default name <variant>_radial_v1)."""
     if optuna:
-        from ..sac.hpo import optimize
+        from ..common.hpo import optimize
         config = Config(settings)
         return optimize(config, lambda: trainer(settings), study or f"{config.variant}_radial_v1")
     return trainer(settings).train()
@@ -48,7 +34,7 @@ def main(optuna=False, study=None, settings=None):
 
 def policy(path):
     """The SAC policy of a residual run; act.base is the MPC net power of the step and act.set_limits its C windows."""
-    sac = sac_policy(path, trainer)
+    sac = load_policy(path, trainer)
 
     def act(m):
         command = sac(m)

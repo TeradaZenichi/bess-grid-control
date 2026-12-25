@@ -1,8 +1,8 @@
-"""A deterministic tanh actor; TD3 uses the twin critics of controllers.sac.networks."""
+"""A deterministic tanh actor; TD3 uses the twin critics of controllers.common.networks."""
 import torch
 from torch import nn
 
-from ..sac.networks import encode
+from ..common.networks import encode
 
 
 class Actor(nn.Module):

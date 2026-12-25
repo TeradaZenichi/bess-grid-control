@@ -12,7 +12,7 @@ from opendss_environment import PhaseAction, TotalAction
 from ...base import Config, shared_case
 from ...normalization import ObservationScaling
 from ..economic import EconomicMPC
-from ..replay import MeterForecast
+from ...common.demand import MeterForecast
 
 
 class BaseController(ABC):

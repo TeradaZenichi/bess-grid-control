@@ -11,9 +11,9 @@ from controllers.base import shared_case
 from controllers.episodes import split_episodes
 from controllers.mpc import balance
 from controllers.mpc.grid import GridView
-from controllers.mpc.replay import MeterForecast
+from controllers.common.demand import MeterForecast
 from controllers.objectives import Objectives
-from controllers.sac.train import terminal_settlement
+from controllers.common.settlement import terminal_settlement
 
 
 WEEK, DAY = 0, 2  # validation week (0 to 11) and day of that week printed hour by hour (0 to 6)

@@ -9,7 +9,7 @@ import torch
 
 from controllers.base import Config as BaseConfig
 from controllers.sac import Config
-from controllers.sac.torch_replay import TorchReplayPool
+from controllers.common.torch_replay import TorchReplayPool
 from controllers.sac.train import SACTrainer
 
 

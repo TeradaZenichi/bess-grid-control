@@ -9,14 +9,13 @@ from torch import nn
 from . import Config
 from .networks import Actor, Value
 from .rollout import Rollout, select
-from ..sac.actions import ActivePowerActions
-from ..sac.torch_collection import stack_states
-from ..sac.train import SACTrainer
+from ..common.actions import ActivePowerActions
+from ..common.torch_collection import stack_states
+from ..common.training import Trainer
 
 
-class PPOTrainer(SACTrainer):
-    """Lanes, validation, checkpoints and objective hooks of SACTrainer; specialists put their SAC objective first
-    (class NodeCostPPO(NodeCostSAC, PPOTrainer)). One update after rollout_steps steps of every lane."""
+class PPOTrainer(Trainer):
+    """PPO updates with shared training and validation."""
 
     LOSSES = ("policy_loss", "value_loss", "entropy", "clip_fraction")
 

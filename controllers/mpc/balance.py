@@ -6,8 +6,7 @@ import torch
 from powerflow_torch_environment.elements import BESS
 
 from .economic import EconomicMPC
-from ..residual_sac.collector import radial_dispatch
-from ..residual_sac.residual import loss_margin
+from ..common.radial import loss_margin, radial_dispatch
 from ..rules import phase_balance
 
 

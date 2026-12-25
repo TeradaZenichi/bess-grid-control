@@ -1,5 +1,8 @@
 {
   "controller_type": "mpc",
+  "forecast": "similar_days",
+  "forecast_days": 6,
+  "history_days": 28,
   "architecture": "mlp",
   "mode": "economic",
   "bess_id": "b1",

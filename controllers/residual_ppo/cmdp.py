@@ -1,8 +1,6 @@
-"""Residual PPO with voltage excess as a constraint (objectives of residual_sac.cmdp)."""
-from ..ppo.train import PPOTrainer
-from ..residual_sac.cmdp import ConstrainedResidualSAC
+from ..common.cmdp import VoltageConstraint
+from .residual import ResidualPPO
 
 
-class ConstrainedResidualPPO(ConstrainedResidualSAC, PPOTrainer):
-    """PPO-Lagrangian: the rollout keeps base reward and excess apart; each update prices the excess at the
-    current multiplier."""
+class ConstrainedResidualPPO(VoltageConstraint, ResidualPPO):
+    """Residual PPO with a voltage budget."""

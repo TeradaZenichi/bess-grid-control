@@ -6,9 +6,10 @@ from unittest.mock import patch
 import torch
 
 from controllers.residual_sac import Config
-from controllers.residual_sac.cmdp import ConstrainedResidualSAC, case_budget, feasible_score
+from controllers.residual_sac.cmdp import ConstrainedResidualSAC
+from controllers.common.cmdp import case_budget, feasible_score
 from controllers.residual_sac.residual import ResidualSAC
-from controllers.sac.torch_replay import TorchReplayPool
+from controllers.common.torch_replay import TorchReplayPool
 from controllers.sac.train import SACTrainer
 
 

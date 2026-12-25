@@ -1,4 +1,4 @@
-"""Optuna study shared by the SAC trainers: start the first terminal, wait for the training bar, then the others."""
+"""Optuna study shared by trainers: start the first terminal, wait for the training bar, then the others."""
 import optuna
 from optuna.study import MaxTrialsCallback
 

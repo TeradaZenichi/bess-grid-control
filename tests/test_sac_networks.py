@@ -7,10 +7,11 @@ import numpy as np
 import torch
 
 from controllers.sac import Config
-from controllers.sac.actions import ActivePowerActions, bess_actions
-from controllers.sac.architectures import MLP
-from controllers.sac.networks import Actor, Critic
-from controllers.sac.observation import FEATURE_NAMES
+from controllers.common.actions import ActivePowerActions, bess_actions
+from controllers.common.architectures import MLP
+from controllers.sac.networks import Actor
+from controllers.common.networks import Critic
+from controllers.common.observation import FEATURE_NAMES
 from controllers.sac.train import SACTrainer
 
 

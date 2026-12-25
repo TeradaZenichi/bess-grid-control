@@ -12,8 +12,9 @@ import torch
 from controllers.episodes import split_episodes
 from controllers.base import Config, shared_case
 from controllers.sac import Config as SACConfig
-from controllers.sac.torch_collection import stack_states
-from controllers.sac.train import SACTrainer, terminal_settlement
+from controllers.common.torch_collection import stack_states
+from controllers.sac.train import SACTrainer
+from controllers.common.settlement import terminal_settlement
 
 
 ROOT = Path(__file__).resolve().parents[1]

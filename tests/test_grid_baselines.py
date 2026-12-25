@@ -9,6 +9,7 @@ from powerflow_torch_environment import MicrogridEnv, TensorAction, elements
 
 from controllers.base import shared_case
 from controllers import rules
+from controllers.edge_mpc import grid as edge_grid
 from controllers.mpc import grid
 from controllers.objectives import COMBINATIONS
 from tools.compare_grid import policy
@@ -96,8 +97,10 @@ class GridPlanTest(unittest.TestCase):
     def test_mpc_matrix(self):
         case = shared_case(ROOT / "data/switzerland/5bus_v3/config.json")
         self.prices[0][0] = .8
-        with patch.object(grid, "EdgeMPC") as edge:
+        with patch.object(grid, "LocalMPC") as local, patch.object(edge_grid, "EdgeMPC") as edge:
             policy("mpc_economic", case, case.bess[0].config, None)
+            policy("edge_mpc_economic", case, case.bess[0].config, None)
+            local.assert_not_called()
             edge.assert_not_called()
             for terms in COMBINATIONS:
                 code = "_".join(terms)
@@ -105,7 +108,9 @@ class GridPlanTest(unittest.TestCase):
                     continue
                 with self.subTest(code=code):
                     policy("mpc_" + code, case, case.bess[0].config, None)
+                    policy("edge_mpc_" + code, case, case.bess[0].config, None)
                     weights = edge.call_args.args[2]
+                    self.assertEqual(local.call_args.args[2], weights)
                     self.assertEqual(set(weights), set(terms) | {"economic"})
                     p, q = self.solve(weights).T
                     if "economic" in terms:

@@ -1,7 +1,7 @@
 """On-policy transitions of all lanes in collection order, emptied by each PPO update."""
 import torch
 
-from ..sac.torch_collection import stack_states
+from ..common.torch_collection import stack_states
 
 
 def select(states, index):

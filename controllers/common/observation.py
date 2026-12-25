@@ -1,4 +1,4 @@
-"""Names of the SAC observation features (built in torch_collection.py) and the calendar cycles."""
+"""Names of the agent observation features (built in torch_collection.py) and the calendar cycles."""
 import numpy as np
 import pandas as pd
 

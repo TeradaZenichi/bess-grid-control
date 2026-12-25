@@ -10,7 +10,7 @@ from controllers import mpc
 from controllers.base import Config, shared_case
 from controllers.episodes import split_episodes
 from controllers.sac import trainer
-from controllers.residual_sac.collector import radial, single
+from controllers.common.radial import radial, single
 from tools import compare_grid
 
 

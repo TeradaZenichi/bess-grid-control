@@ -11,8 +11,8 @@ import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
 from controllers.base import Config, shared_case
-from controllers.mpc.grid import GridView
-from controllers.mpc.replay import meter_reward
+from controllers.edge_mpc.grid import GridView
+from controllers.common.demand import meter_reward
 from controllers import ppo, residual_ppo, residual_sac, residual_td3, sac, td3
 from controllers.objectives import COMBINATIONS, TERMS as ALL_OBJECTIVES, Objectives
 from controllers.residual_sac import trainer as residual_trainer

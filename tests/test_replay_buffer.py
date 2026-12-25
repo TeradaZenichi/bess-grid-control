@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import torch
 
-from controllers.sac.torch_replay import TorchReplayBuffer
+from controllers.common.torch_replay import TorchReplayBuffer
 
 
 def settings(flatten=False, history=4, capacity=3):

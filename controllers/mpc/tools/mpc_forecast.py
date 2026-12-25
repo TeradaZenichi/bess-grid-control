@@ -7,11 +7,11 @@ import numpy as np
 import pandas as pd
 from powerflow_torch_environment import load_case
 
-from controllers.mpc import Config as MPCConfig
+from controllers.mpc import Config
 from controllers.episodes import split_episodes
-from controllers.mpc.forecast import METHODS, forecast
-from controllers.mpc.replay import current_load, node_load, run
-from controllers.sac import Config
+from controllers.common.forecast import METHODS, forecast
+from controllers.common.demand import current_load, node_load
+from controllers.mpc.replay import run
 
 
 TERMINAL_PRICES = (0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.22)  # ewz: low 0.151-0.174, high 0.259-0.279
@@ -25,7 +25,7 @@ if __name__ == "__main__":
     config = Config()
     case = load_case(config.case_path)
     bess = next(item.config for item in case.bess if item.id == config.bess_id)
-    settings = vars(MPCConfig())
+    settings = vars(config)
     episodes, validation = split_episodes(case)
     load, prices, dt = node_load(case, bess), np.asarray(case.prices), case.dt_h
     current = current_load(case, bess, config.observation_timezone)  # current-step load, SAC information

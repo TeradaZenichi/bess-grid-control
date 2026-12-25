@@ -8,10 +8,11 @@ import torch
 from controllers.residual_sac import trainer
 from controllers.base import Config
 from controllers.episodes import split_episodes
-from controllers.sac.observation import calendar_features
-from controllers.sac.torch_collection import stack_states
+from controllers.common.observation import calendar_features
+from controllers.common.torch_collection import stack_states
 
-from controllers.mpc import grid, replay
+from controllers.edge_mpc import grid
+from controllers.common import demand as replay
 
 
 DAY = 96

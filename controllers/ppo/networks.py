@@ -6,7 +6,7 @@ from torch import nn
 from torch.distributions import Normal
 from torch.nn.functional import softplus
 
-from ..sac.networks import encode
+from ..common.networks import encode
 
 
 class Actor(nn.Module):

@@ -1,13 +1,15 @@
-"""Torch lanes of the residual SAC: the MPC power of each step is observed and corrected per phase."""
 from copy import copy
 
 import torch
 
-from ..sac.observation import FEATURE_NAMES as SAC_FEATURES
-from ..sac.torch_collection import TorchCollector
 
-
-FEATURE_NAMES = (*SAC_FEATURES, "base_p_scaled")  # MPC power of the step / BESS kVA
+def loss_margin(bess, dt):
+    """Largest inverter loss of one step (kWh): moving m kW between three phases limited to r kVA loses
+    k m + q (3 - sum(p^2) / r^2) / 3 with all the remaining kVA as Q; one side of the move is a single phase, so
+    m <= r and sum(p^2) >= 1.5 m^2 for any net power. The maximum over a = m / r is at min(1, k r / q)."""
+    k, q, r = 2 * (1 - bess["inverter_efficiency"]), bess["q_loss_rated_kw"], bess["s_max_kva"] / 3
+    a = min(1., k * r / q)
+    return (k * r * a + q * (1 - a**2 / 2)) * dt
 
 
 def single(bess, index):
@@ -53,30 +55,3 @@ def radial_dispatch(direction, v, base, soc, bess, dt, fraction=None):
     available = remaining if fraction is None else remaining * v.abs().amax(1, keepdim=True).square()
     scale = torch.where(loss > available, (available / loss).sqrt(), 1.)
     return torch.stack((p, q * scale), dim=-1)
-
-
-class ResidualCollector(TorchCollector):
-    """Replan the MPC from each active lane's SoC."""
-
-    def __init__(self, trainer, count, scopes, training=False):
-        super().__init__(trainer, count, scopes, training)
-        self.mpc = trainer.mpc
-        self.rating = trainer.bess["s_max_kva"]
-        self.base = self.env.zero_bess.new_zeros(count)  # kW
-        self.battery = single(self.env.bess, self.target)
-
-    def update_forecast(self, obs, selected, loads):
-        super().update_forecast(obs, selected, loads)
-        index, soc = obs.index[selected], obs.bess_soc[selected, self.target]
-        power = self.mpc.act(index.tolist(), soc.tolist(), loads)[..., 0].sum(axis=1)
-        self.base[selected] = self.base.new_tensor(power)
-
-    def features(self, obs):
-        return torch.cat((super().features(obs), (self.base[:, None] / self.rating).float()), dim=-1)
-
-    def dispatch(self, lanes, actions, before):
-        env = self.env
-        command = radial(actions, self.base[lanes], before.bess_soc[lanes, self.target, None], self.battery, env.dt)
-        dispatch = env.zero_bess.clone()
-        dispatch[lanes[:, None], self.target, self.phases] = command / env.base_kva
-        return dispatch

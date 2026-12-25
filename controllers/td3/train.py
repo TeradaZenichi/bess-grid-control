@@ -1,4 +1,4 @@
-"""TD3 training: the SAC trainer with a deterministic actor, target smoothing and delayed actor updates."""
+"""TD3 training: a deterministic actor, target smoothing and delayed actor updates."""
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -8,14 +8,13 @@ from torch.optim.swa_utils import get_ema_multi_avg_fn
 
 from . import Config
 from .networks import Actor
-from ..sac.actions import ActivePowerActions
-from ..sac.networks import Critic, encode
-from ..sac.train import SACTrainer
+from ..common.actions import ActivePowerActions
+from ..common.networks import Critic, encode
+from ..common.training import Trainer
 
 
-class TD3Trainer(SACTrainer):
-    """Collection, replay, validation and objective hooks of SACTrainer; specialists put their SAC objective first
-    (class NodeCostTD3(NodeCostSAC, TD3Trainer)), so their hooks wrap this update."""
+class TD3Trainer(Trainer):
+    """TD3 updates with shared training and validation."""
 
     LOSSES = ("critic_loss", "actor_loss")
 

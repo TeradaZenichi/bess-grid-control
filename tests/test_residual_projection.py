@@ -9,8 +9,8 @@ from scipy.optimize import minimize
 import torch
 
 from controllers.base import shared_case
-from controllers.residual_sac.collector import radial
-from controllers.residual_sac.residual import loss_margin
+from controllers.common.radial import radial
+from controllers.common.radial import loss_margin
 from tests.dykstra import project
 from tests.test_controller_messages import BESS as CONFIG, CASE
 from tools.compare_grid import policy

@@ -8,8 +8,8 @@ kW/kvar per phase.
 Results: results/<case>/<objective>/residual_ppo/<run>/seed_<n>.
 Train or Optuna: python -c "from controllers import residual_ppo; residual_ppo.main()"
 """
-from ..residual_sac import Config as ResidualConfig
-from ..sac import policy as sac_policy
+from ..common.config import ResidualConfig
+from ..common.policy import policy as load_policy
 
 
 class Config(ResidualConfig):
@@ -27,7 +27,7 @@ def trainer(settings=None):
 def main(optuna=False, study=None, settings=None):
     """One training run of config.variant, or a worker of its Optuna study (default name <variant>_ppo_v1)."""
     if optuna:
-        from ..sac.hpo import optimize
+        from ..common.hpo import optimize
         config = Config(settings)
         return optimize(config, lambda: trainer(settings), study or f"{config.variant}_ppo_v1")
     return trainer(settings).train()
@@ -35,7 +35,7 @@ def main(optuna=False, study=None, settings=None):
 
 def policy(path):
     """The PPO policy of a residual run; act.base is the MPC net power of the step and act.set_limits its C windows."""
-    ppo = sac_policy(path, trainer)
+    ppo = load_policy(path, trainer)
 
     def act(m):
         command = ppo(m)

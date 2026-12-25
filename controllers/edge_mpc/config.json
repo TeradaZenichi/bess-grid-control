@@ -1,0 +1,8 @@
+{
+  "horizon_hours": 24,
+  "terminal_price": 0.22,
+  "grid": {
+    "sensitivity_kw": 5.0,
+    "sensitivity_samples": 96
+  }
+}

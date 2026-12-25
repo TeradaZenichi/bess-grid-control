@@ -6,9 +6,7 @@ from torch import nn
 from torch.distributions import Normal
 from torch.nn.functional import softplus
 
-
-def encode(network, observations):
-    return network(**observations) if isinstance(observations, dict) else network(observations)
+from ..common.networks import encode
 
 
 class Actor(nn.Module):
@@ -32,15 +30,3 @@ class Actor(nn.Module):
         log_prob = distribution.log_prob(raw) - 2 * (log(2) - raw - softplus(-2 * raw))
         # Entropy is measured on the latent squashed action; critics see normalized power.
         return self.project(observations, raw.tanh()), log_prob.sum(dim=-1, keepdim=True)
-
-
-class Critic(nn.Module):
-    def __init__(self, architecture, input_size, action_size, config):
-        super().__init__()
-        hidden = config.hidden_sizes[-1] if architecture.flatten else config.hidden_size
-        self.encoder = architecture(input_size, hidden, config)
-        self.value = nn.Sequential(nn.Linear(hidden + action_size, hidden), nn.ReLU(), nn.Linear(hidden, 1))
-
-    def forward(self, observations, actions):
-        state = encode(self.encoder, observations)
-        return self.value(torch.cat((state, actions), dim=-1))

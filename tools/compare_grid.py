@@ -18,15 +18,15 @@ import pandas as pd
 import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
-from controllers import hold_ppo, hold_sac, hold_td3, mpc, ppo, residual_ppo, residual_sac, residual_td3, sac, td3
+from controllers import edge_mpc, hold_ppo, hold_sac, hold_td3, mpc, ppo, residual_ppo, residual_sac, residual_td3, sac, td3
 from controllers.base import case_folder, shared_case
 from controllers.episodes import split_episodes
 from controllers.mpc import balance
 from controllers.mpc.grid import GridView
-from controllers.mpc.replay import MeterForecast
+from controllers.common.demand import MeterForecast
 from controllers.normalization import ObservationScaling
 from controllers.objectives import COMBINATIONS, Objectives
-from controllers.sac.train import terminal_settlement
+from controllers.common.settlement import terminal_settlement
 from tools.baselines import BASELINES
 
 
@@ -38,8 +38,8 @@ PHASE_SPREAD_KVA = 4.6
 # A phase whose executed P or Q differs from the request by more than this (kW, kvar) was limited by the
 # environment (rating, power or energy limits); smaller differences are numerical rounding.
 SATURATION_KW = 1e-6
-CONTROLLERS = (*BASELINES, "mpc_economic_voltage", "mpc_economic_unbalance", "mpc_economic_overload",
-               "mpc_economic_voltage_unbalance", "mpc_economic_voltage_unbalance_overload",
+CONTROLLERS = (*BASELINES, *(f"{kind}_economic_{terms}" for kind in ("mpc", "edge_mpc")
+                             for terms in ("voltage", "unbalance", "overload", "voltage_unbalance", "voltage_unbalance_overload")),
                "mpc+volt_var_watt", "mpc+phase_balance")
 # Trained agents are named <type>/<objective>/<run>.
 LEARNED = {"sac": sac, "td3": td3, "ppo": ppo, "residual_sac": residual_sac, "residual_td3": residual_td3,
@@ -84,6 +84,8 @@ def policy(name, case, bess, scaling):
             command[..., 1] += rule[..., 1]
             return command
         return combined
+    if name.startswith("edge_mpc_"):
+        return edge_mpc.policy(case, bess, objectives=tuple(name[9:].split("_")))
     if name.startswith("mpc_") and name != "mpc_perfect":
         return mpc.policy(case, bess, objectives=tuple(name[4:].split("_")))
     return BASELINES[name](case, bess, scaling)

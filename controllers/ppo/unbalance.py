@@ -1,7 +1,6 @@
-"""PPO for any objective with a grid penalty (hooks of UnbalanceSAC)."""
 from .train import PPOTrainer
-from ..sac.unbalance import UnbalanceSAC
+from ..common.direct import Unbalance
 
 
-class UnbalancePPO(UnbalanceSAC, PPOTrainer):
-    """Terms of config.objectives (controllers.objectives); per-phase P and Q."""
+class UnbalancePPO(Unbalance, PPOTrainer):
+    """PPO with the shared unbalance objective hooks."""
