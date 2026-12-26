@@ -1,5 +1,6 @@
 {
   "controller_type": "mpc",
+  "loss_reserve": true,
   "forecast": "similar_days",
   "forecast_days": 6,
   "history_days": 28,

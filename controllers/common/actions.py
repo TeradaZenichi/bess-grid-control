@@ -8,8 +8,9 @@ from .observation import FEATURE_NAMES
 
 
 def bess_actions(bess, base_kva, config):
-    if config.action_mode == "radial":
-        space = Box(-1., 1., shape=(5,), seed=config.seed)
+    if config.action_mode in ("radial", "structured"):
+        size = 5 if config.action_mode == "radial" else 6
+        space = Box(-1., 1., shape=(size,), seed=config.seed)
         return SimpleNamespace(action_space=space, low=space.low, high=space.high)
     if config.action_mode == "per_phase":
         return PhaseActions(bess, base_kva, config)

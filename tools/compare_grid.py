@@ -18,6 +18,7 @@ import pandas as pd
 import torch
 from powerflow_torch_environment import MicrogridEnv, TensorAction
 
+from controllers import analytic, hold_analytic, residual_analytic
 from controllers import edge_mpc, hold_ppo, hold_sac, hold_td3, mpc, ppo, residual_ppo, residual_sac, residual_td3, sac, td3
 from controllers.base import case_folder, shared_case
 from controllers.episodes import split_episodes
@@ -42,7 +43,8 @@ CONTROLLERS = (*BASELINES, *(f"{kind}_economic_{terms}" for kind in ("mpc", "edg
                              for terms in ("voltage", "unbalance", "overload", "voltage_unbalance", "voltage_unbalance_overload")),
                "mpc+volt_var_watt", "mpc+phase_balance")
 # Trained agents are named <type>/<objective>/<run>.
-LEARNED = {"sac": sac, "td3": td3, "ppo": ppo, "residual_sac": residual_sac, "residual_td3": residual_td3,
+LEARNED = {"analytic": analytic, "hold_analytic": hold_analytic, "residual_analytic": residual_analytic,
+           "sac": sac, "td3": td3, "ppo": ppo, "residual_sac": residual_sac, "residual_td3": residual_td3,
            "residual_ppo": residual_ppo, "hold_sac": hold_sac, "hold_td3": hold_td3, "hold_ppo": hold_ppo}
 
 

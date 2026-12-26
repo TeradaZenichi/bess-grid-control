@@ -11,6 +11,7 @@ import torch
 from controllers.base import shared_case
 from controllers.common.radial import radial
 from controllers.common.radial import loss_margin
+from controllers.common.structured import structured
 from tests.dykstra import project
 from tests.test_controller_messages import BESS as CONFIG, CASE
 from tools.compare_grid import policy
@@ -58,6 +59,25 @@ def reference(command, base, soc):
 
 
 class ProjectionTest(unittest.TestCase):
+    def test_structured_reserve(self):
+        b, margin = battery(), loss_margin(CONFIG, .25)
+        soc = torch.tensor([[.1], [.101], [.11], [.5], [1.]], dtype=torch.float64)
+        actions = torch.ones((5, 6), dtype=soc.dtype)
+        actions[:, 0] = -1
+        command = structured(actions, soc, b, .25, margin)
+        base = [margin / .95, (margin - .1) / .95, -(1 - margin) * .95, -10., -10.]
+        check_dispatch(b, soc, torch.tensor(base, dtype=soc.dtype) / .25, command)
+        self.assertGreater(command[0, :, 1].abs().sum(), 0.)
+        check_dispatch(b, soc, torch.tensor([0., -.38, -3.8, -40., -40.], dtype=soc.dtype),
+                       structured(actions, soc, b, .25, 0.))
+
+    def test_structured_gradients_at_idle_and_phase_limits(self):
+        actions = torch.tensor([[0.] * 6, [1.] * 6, [-1.] * 6], dtype=torch.float64, requires_grad=True)
+        soc = torch.tensor([[.5], [.1], [.11]], dtype=actions.dtype)
+        power = structured(actions, soc, battery(), .25, loss_margin(CONFIG, .25))
+        power.sum().backward()
+        self.assertTrue(torch.isfinite(actions.grad).all())
+
     def test_mpc_phase_balance_preserves_dispatch(self):
         base = torch.tensor([-20., 20., 0., 0.], dtype=torch.float64)
         soc = torch.tensor([[.5], [.5], [.1], [1.]], dtype=torch.float64)

@@ -88,7 +88,7 @@ class Trainer:
             for episode, (row, version) in enumerate(tqdm(rows, total=config.num_training_episodes,
                                                           desc="Train episodes"), 1):
                 steps_done = getattr(self, "critic_updates", version)
-                row.update(episode=episode, total_updates=version, critic_updates=steps_done,
+                row.update(episode=episode, total_updates=version, critic_updates=steps_done if self.critic is not None else 0,
                            actor_updates=steps_done // getattr(config, "policy_delay", 1))
                 with (output / "training.jsonl").open("a", encoding="utf-8") as stream:
                     stream.write(json.dumps(row, allow_nan=False) + "\n")
@@ -105,7 +105,8 @@ class Trainer:
                     pending.result()
                     validation_wait += perf_counter() - wait
                 pending = executor.submit(self._validate, output, deepcopy(self.actor).eval(),
-                                          deepcopy(self.critic.state_dict()), episode, row["total_steps"])
+                                          deepcopy(self.critic.state_dict()) if self.critic is not None else {},
+                                          episode, row["total_steps"])
                 validated_version, validated_steps = version, row["total_steps"]
             if pending is not None:
                 wait = perf_counter()

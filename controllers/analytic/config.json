@@ -1,0 +1,20 @@
+{
+  "validate_every": 8000,
+  "trials": 30,
+  "device": "cpu",
+  "num_envs": 64,
+  "dtype": "float64",
+  "action_mode": "structured",
+  "cpu_threads": 4,
+  "actor_lr": 0.0003,
+  "critic_lr": 0.001,
+  "gamma": 0.999,
+  "tau": 0.005,
+  "exploration_noise": 0.1,
+  "batch_size": 256,
+  "warmup_steps": 0,
+  "learning_starts": 1000,
+  "update_every": 8,
+  "replay_buffer_size": 100000,
+  "num_training_episodes": 40
+}

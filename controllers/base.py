@@ -71,6 +71,6 @@ class Config(SimpleNamespace):
     def output_path(self, trial, root=None):
         """results/<case>/<objective>/<controller>/<run>[/<architecture>]/seed_<seed>."""
         folder = case_folder(self.case_path, root) / "_".join(self.objectives) / self.controller_type / trial
-        if self.controller_type.split("_")[0] in ("sac", "td3", "ppo", "hold"):  # direct agents compare architectures; residual ones do not
+        if self.controller_type.split("_")[0] in ("sac", "td3", "ppo", "hold", "analytic"):  # direct agents compare architectures; residual ones do not
             folder /= self.architecture
         return folder / f"seed_{self.seed}"

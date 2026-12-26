@@ -2,6 +2,7 @@
 import torch
 
 from .settlement import terminal_settlement
+from .structured import StructuredCollector
 
 
 class NodeCost:
@@ -10,7 +11,15 @@ class NodeCost:
     ACTION_MODE = "p_soc"
 
     def prepare(self):
+        if self.ACTION_MODE == "structured" or self.config.action_mode == "structured":
+            self.ACTION_MODE, self.COLLECTOR = "structured", StructuredCollector
         sizes = super().prepare()
+        if self.ACTION_MODE == "structured":
+            last = [*self.actor.network.modules()][-1]
+            torch.nn.init.uniform_(last.weight[:6], -1e-3, 1e-3)
+            torch.nn.init.zeros_(last.bias[:6])
+            if hasattr(self, "target_actor"):
+                self.target_actor.load_state_dict(self.actor.state_dict())
         self.economic = "node_cost" in self.objective()
         if not self.economic:
             return sizes
